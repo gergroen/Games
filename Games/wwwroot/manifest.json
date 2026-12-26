@@ -1,7 +1,7 @@
 {
-  "name": "Games",
-  "short_name": "Games",
-  "description": "Tank Battle: survive wave after wave of enemy tanks",
+  "name": "Tank Battle",
+  "short_name": "Tank Battle",
+  "description": "Survive wave after wave of enemy tanks",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -10,15 +10,22 @@
   "orientation": "any",
   "icons": [
     {
-      "src": "favicon.png",
-      "sizes": "32x32",
-      "type": "image/png"
-    },
-    {
       "src": "icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "categories": [

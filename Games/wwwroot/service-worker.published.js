@@ -11,7 +11,7 @@ self.addEventListener('message', event => { if (event.data === 'SKIP_WAITING') s
 // Other sites on the same github.io domain share this storage, so only touch our own caches
 const cacheNamePrefix = 'games-offline-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
-const offlineAssetsInclude = [/\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.png$/, /\.ico$/, /\.dat$/];
+const offlineAssetsInclude = [/\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.png$/, /\.svg$/, /\.ico$/, /\.dat$/];
 const offlineAssetsExclude = [/^service-worker\.js$/, /^lib\/bootstrap\/(?!dist\/css\/bootstrap\.min\.css$)/];
 
 const baseUrl = new URL('./', self.location);

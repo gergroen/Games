@@ -11,7 +11,7 @@ namespace Games.E2ETests;
 public class PWATests : BaseE2ETest
 {
     [TestMethod]
-    public async Task Manifest_ShouldStayWithinTheSite()
+    public async Task Manifest_ShouldBeInstallable_WithTheRightNameAndIcons()
     {
         await OpenGame();
 
@@ -21,9 +21,13 @@ public class PWATests : BaseE2ETest
                 const manifest = await (await fetch(url)).json();
                 for (const key of ['start_url', 'scope'])
                     if (new URL(manifest[key], url).href !== document.baseURI) return `${key}: ${manifest[key]}`;
-                for (const icon of manifest.icons)
-                    if (!(await fetch(new URL(icon.src, url))).ok) return `icon: ${icon.src}`;
-                return '';
+                if (manifest.name !== 'Tank Battle' || manifest.short_name !== 'Tank Battle') return `name: ${manifest.name}`;
+                for (const icon of manifest.icons) {
+                    const image = await createImageBitmap(await (await fetch(new URL(icon.src, url))).blob());
+                    if (`${image.width}x${image.height}` !== icon.sizes) return `size of ${icon.src}: ${image.width}x${image.height}`;
+                }
+                const available = manifest.icons.map(icon => `${icon.sizes} ${icon.purpose}`);
+                return ['192x192 any', '512x512 any', '512x512 maskable'].filter(needed => !available.includes(needed)).join(', ');
             }
             """);
 
