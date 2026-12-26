@@ -43,7 +43,7 @@ public partial class BattlefieldService
     public BattlefieldService(Random random)
     {
         _random = random;
-        Map = ObstacleMap.Generate(random, WorldSize);
+        Map = MapGenerator.Generate(random, WorldSize);
         Player = CreatePlayer(0);
     }
 
@@ -84,11 +84,11 @@ public partial class BattlefieldService
     public void SelectWorld(World world)
     {
         StartWorld = world;
-        if (Phase == GamePhase.Ready && Map.World != world) SetMap(ObstacleMap.Generate(_random, WorldSize, world));
+        if (Phase == GamePhase.Ready && Map.World != world) SetMap(MapGenerator.Generate(_random, WorldSize, world));
     }
 
     /// <summary>Starts a new game on a new map. XP and level are kept.</summary>
-    public void Start() => Start(ObstacleMap.Generate(_random, WorldSize, StartWorld));
+    public void Start() => Start(MapGenerator.Generate(_random, WorldSize, StartWorld));
 
     internal void Start(ObstacleMap map)
     {
@@ -365,7 +365,7 @@ public partial class BattlefieldService
 
         var worlds = Enum.GetValues<World>();
         var world = worlds[((int)Map.World + 1) % worlds.Length];
-        SetMap(ObstacleMap.Generate(_random, WorldSize, world));
+        SetMap(MapGenerator.Generate(_random, WorldSize, world));
         (Player.X, Player.Y) = (WorldSize / 2, WorldSize / 2);
         (Player.VelocityX, Player.VelocityY) = (0, 0);
         IntermissionTime = 2 * IntermissionDuration;
@@ -375,9 +375,9 @@ public partial class BattlefieldService
     private static string WorldHint(World world) => world switch
     {
         World.Desert => "Soft sand slows every tank down",
-        World.Snow => "Careful, it is slippery",
+        World.Snow => "Careful, it is slippery, most of all on a frozen lake",
         World.Night => "Your headlight follows your barrel",
-        _ => ""
+        _ => "Water stops tanks, but not shells"
     };
 
     // --- Power-ups ---
@@ -432,7 +432,7 @@ public partial class BattlefieldService
 
     // --- Helpers ---
 
-    /// <summary>Finds a spot outside the walls, preferably at the given distance from the player.</summary>
+    /// <summary>Finds a spot where a tank fits, preferably at the given distance from the player.</summary>
     private (double X, double Y) FindFreeSpot(double minDistance, double maxDistance, double enemyClearance, double radius = Tank.DefaultRadius)
     {
         (double X, double Y)? fallback = null;

@@ -134,6 +134,44 @@ public class TankBattleGameTests : BaseE2ETest
     }
 
     [TestMethod]
+    public async Task Scenery_ShouldBePainted_InEveryWorld()
+    {
+        await OpenGame();
+
+        // A map only has some of these near the start, so paint all of them here
+        string empty = await Page.EvaluateAsync<string>("""
+            async () => {
+              const load = name => import(new URL(`js/tanks/${name}.js`, document.baseURI).href);
+              const [{ BOXES, ROUND, DECORATIONS, createRandom }, { WORLDS }] = [await load('props'), await load('worlds')];
+              const empty = [];
+              for (const [name, world] of Object.entries(WORLDS)) {
+                const paint = (kind, draw) => {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = canvas.height = 240;
+                  const ctx = canvas.getContext('2d');
+                  ctx.translate(120, 120);
+                  draw(ctx);
+                  if (!ctx.getImageData(0, 0, 240, 240).data.some(value => value > 0)) empty.push(`${kind} (${name})`);
+                };
+                for (const [kind, draw] of Object.entries(BOXES)) {
+                  paint(kind, ctx => draw(ctx, 110, 60, world, createRandom(1)));
+                  paint(kind, ctx => draw(ctx, 60, 110, world, createRandom(2)));
+                }
+                for (const [kind, draw] of Object.entries(ROUND)) {
+                  paint(kind, ctx => draw(ctx, 20, world, createRandom(3)));
+                  paint(kind, ctx => draw(ctx, 50, world, createRandom(4)));
+                }
+                const { common, rare } = DECORATIONS[world.tree];
+                for (const draw of [...common, rare]) paint('decoration', ctx => draw(ctx, createRandom(5)));
+              }
+              return empty.join(', ');
+            }
+            """);
+
+        Assert.AreEqual("", empty);
+    }
+
+    [TestMethod]
     public async Task World_ShouldChangeTheBattlefield_AndBeRemembered()
     {
         await OpenGame();

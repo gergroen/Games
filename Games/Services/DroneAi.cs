@@ -14,7 +14,7 @@ public static class DroneAi
     private const double TurnSpeed = 8;
     private const double AimTolerance = 0.15;
 
-    /// <summary>Updates the drone and returns true when it fires. It flies over walls, but its shots do not.</summary>
+    /// <summary>Updates the drone and returns true when it fires. It flies over everything, but its shots do not.</summary>
     public static bool Update(Drone drone, PlayerTank player, IReadOnlyList<EnemyTank> enemies, ObstacleMap map, double dt)
     {
         drone.RemainingTime -= dt;
