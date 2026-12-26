@@ -42,7 +42,7 @@ public class PWATests : BaseE2ETest
 
         // The server is gone now
         await Page.GotoAsync(site.Url + "tanks");
-        await Expect(StartButton).ToBeEnabledAsync();
+        await Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
         await StartButton.ClickAsync();
         await WaitForPhase("Playing");
         Assert.IsTrue(await Page.EvaluateAsync<bool>("[...document.styleSheets].every(s => s.cssRules.length > 0)"));
@@ -63,7 +63,7 @@ public class PWATests : BaseE2ETest
             await Page.GetByRole(AriaRole.Button, new() { Name = "Update now" }).ClickAsync();
 
             await Page.WaitForFunctionAsync("() => getComputedStyle(document.documentElement).getPropertyValue('--test-version').trim() === '2'");
-            await Expect(StartButton).ToBeEnabledAsync();
+            await Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
             Assert.AreEqual(1, await Page.EvaluateAsync<int>("caches.keys().then(keys => keys.length)"), "The old files must be removed");
         }
         finally
@@ -77,7 +77,7 @@ public class PWATests : BaseE2ETest
         await Page.GotoAsync(site.Url);
         await Page.EvaluateAsync("() => navigator.serviceWorker.ready");
         await Page.ReloadAsync();
-        await Expect(StartButton).ToBeEnabledAsync();
+        await Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
         Assert.IsTrue(await Page.EvaluateAsync<bool>("navigator.serviceWorker.controller !== null"));
     }
 

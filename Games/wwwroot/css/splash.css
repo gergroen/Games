@@ -1,0 +1,297 @@
+/* The loading screen. Starting WebAssembly keeps the page busy, so everything that moves is a layer of its own
+   that only uses transform and opacity: the browser keeps moving those by itself. */
+#splash {
+    --unit: 1vmin;
+    --horizon: 30%; /* height of the ground */
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+    overflow: hidden;
+    background: linear-gradient(#1b2016, #3b2a1b 22%, #8c4420 44%, #ec7f2c 60%, #ffc857 71%);
+    color: #fff;
+    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+    text-align: center;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+#splash.done {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .5s .2s ease-in;
+}
+
+#splash .scene, #splash .scene > * {
+    position: absolute;
+}
+
+#splash .scene {
+    inset: 0;
+}
+
+/* --- The sky --- */
+#splash .sun {
+    left: 66%;
+    bottom: calc(var(--horizon) - 9 * var(--unit));
+    width: calc(38 * var(--unit));
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: linear-gradient(#fff3c9, #ffd66e 60%);
+    box-shadow: 0 0 calc(14 * var(--unit)) calc(5 * var(--unit)) rgba(255, 225, 140, .55);
+}
+
+#splash .flash {
+    left: 14%;
+    bottom: var(--horizon);
+    width: calc(44 * var(--unit));
+    height: calc(18 * var(--unit));
+    background: radial-gradient(closest-side at 50% 80%, #fff6d8, rgba(255, 240, 190, 0));
+    opacity: 0;
+    animation: splash-flash 5.3s 1s infinite;
+}
+
+#splash .jets {
+    top: 34%;
+    left: 0;
+    width: calc(15 * var(--unit));
+    fill: #2c1c12;
+    transform: translateX(-20vmax);
+    animation: splash-jets 9s .8s infinite linear;
+}
+
+/* --- The land: every strip has the same piece three times and moves by one piece --- */
+#splash .far, #splash .near, #splash .stones {
+    left: 0;
+    width: calc(3 * var(--piece));
+    animation: splash-drive infinite linear;
+}
+
+#splash .far {
+    --piece: calc(180 * var(--unit));
+    bottom: calc(var(--horizon) - 2.5 * var(--unit));
+    fill: #a04d20;
+    animation-duration: 90s;
+}
+
+#splash .near {
+    --piece: calc(200 * var(--unit));
+    bottom: calc(var(--horizon) - 5.5 * var(--unit));
+    fill: #4a2a16;
+    animation-duration: 40s;
+}
+
+#splash .ground {
+    inset: auto 0 0;
+    height: var(--horizon);
+    background: linear-gradient(#2e3520, #1b2016 45%);
+    border-top: calc(.4 * var(--unit)) solid #5d5a2c;
+}
+
+#splash .stones {
+    --piece: calc(240 * var(--unit));
+    bottom: calc(var(--horizon) - .5 * var(--unit));
+    fill: #5d5a2c;
+    animation-duration: 9s;
+}
+
+/* --- The tank: 300 by 130, like the drawings in it --- */
+#splash .tank {
+    left: 50%;
+    bottom: calc(var(--horizon) - 2.6 * var(--unit));
+    width: calc(58 * var(--unit));
+    aspect-ratio: 300 / 130;
+    margin-left: calc(-31 * var(--unit));
+}
+
+#splash .tank > *, #splash .tank .body > * {
+    position: absolute;
+}
+
+#splash .tank .body, #splash .tank .body > svg {
+    inset: 0;
+    overflow: visible;
+}
+
+#splash .tank .body {
+    animation: splash-shake .45s infinite alternate ease-in-out;
+}
+
+#splash .tank .track {
+    left: 3%;
+    top: 66%;
+    width: 81.333%;
+    height: 32.3%;
+    border-radius: 99rem;
+    background: #15170f;
+    overflow: hidden;
+}
+
+#splash .tank .track i {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 120%;
+    height: 9%;
+    background: repeating-linear-gradient(90deg, #565a48 0 2%, transparent 2% 4%);
+    animation: splash-track .24s infinite linear;
+}
+
+#splash .tank .track i + i {
+    top: auto;
+    bottom: 0;
+    animation-direction: reverse;
+}
+
+#splash .tank .wheels {
+    left: 5.5%;
+    top: 72%;
+    width: 76.3%;
+    display: flex;
+    justify-content: space-between;
+}
+
+#splash .tank .wheels svg {
+    width: 11.4%;
+    animation: splash-turn .9s infinite linear;
+}
+
+#splash .tank .light {
+    left: 83%;
+    top: 38%;
+    width: 62%;
+    height: 62%;
+    background: linear-gradient(90deg, rgba(255, 233, 176, .6), rgba(255, 233, 176, 0));
+    clip-path: polygon(0 28%, 100% 0, 100% 100%, 0 38%);
+}
+
+#splash .tank .smoke {
+    left: -4%;
+    top: 44%;
+    width: 11%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(40, 30, 22, .65), rgba(40, 30, 22, 0));
+    opacity: 0;
+    animation: splash-smoke 1.5s infinite linear;
+}
+
+#splash .tank .smoke + .smoke { animation-delay: .75s; }
+
+#splash .tank .shot {
+    left: 91%;
+    top: 12%;
+    width: 24%;
+    opacity: 0;
+    transform-origin: 0 50%;
+}
+
+#splash.done .tank .shot { animation: splash-shot .3s; }
+#splash.done .tank .barrel { animation: splash-recoil .35s; }
+
+/* --- The title, one line or two --- */
+#splash .title {
+    position: absolute;
+    top: max(9%, calc(env(safe-area-inset-top) + 1rem));
+    left: 0;
+    right: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: calc(3 * var(--unit)) calc(6.5 * var(--unit));
+}
+
+#splash .title svg[viewBox] {
+    height: calc(14 * var(--unit));
+}
+
+#splash .title .shade {
+    fill: #2a170b;
+}
+
+/* --- An ammunition belt that fills up while the files come in --- */
+#splash .progress-panel {
+    position: absolute;
+    inset: auto 1rem max(3%, calc(env(safe-area-inset-bottom) + .4rem));
+}
+
+#splash .ammo {
+    width: 15rem;
+    height: 1.9rem;
+    margin: 0 auto .35rem;
+}
+
+#splash .ammo, #splash .ammo div {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 30'%3E%3Cpath fill='%233b432c' d='M5 12C5 6 8 2 10 0c2 2 5 6 5 12v18H5zM0 17h20v5H0z'/%3E%3C/svg%3E") 0 0 / 1.25rem 100%;
+}
+
+#splash .ammo div {
+    width: var(--blazor-load-percentage, 0%);
+    height: 100%;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 30'%3E%3Cpath fill='%23c8692b' d='M5 12C5 6 8 2 10 0c2 2 5 6 5 12z'/%3E%3Cpath fill='%23ffc857' d='M5 12h10v18H5z'/%3E%3Cpath fill='%23fff0c2' d='M7 12h2v18H7z'/%3E%3Cpath fill='%238a8f78' d='M0 17h20v5H0z'/%3E%3C/svg%3E");
+    transition: width .2s;
+}
+
+#splash p {
+    margin: 0;
+    font-size: .9rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+#splash .percentage::after {
+    content: " " var(--blazor-load-percentage-text, "");
+}
+
+#splash .tip {
+    margin-top: .15rem;
+    color: #d9cfae;
+    font-weight: 400;
+    text-wrap: balance;
+}
+
+/* --- Other shapes of screens --- */
+@media (orientation: portrait) {
+    #splash {
+        --unit: min(1.35vmin, .85vh);
+        --horizon: 27%;
+    }
+
+    #splash .title {
+        top: 13%;
+    }
+}
+
+@media (max-height: 28rem) {
+    #splash { --horizon: 36%; }
+    #splash .title { top: 6%; }
+    #splash .title svg[viewBox] { height: calc(12 * var(--unit)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #splash * { animation: none !important; }
+}
+
+@keyframes splash-drive { to { transform: translateX(-33.3333%); } }
+@keyframes splash-turn { to { transform: rotate(360deg); } }
+@keyframes splash-track { to { transform: translateX(4%); } }
+@keyframes splash-shake { to { transform: translateY(1.2%) rotate(-.3deg); } }
+@keyframes splash-jets { 45%, 100% { transform: translateX(120vmax); } }
+
+@keyframes splash-flash {
+    0%, 6%, 12%, 100% { opacity: 0; }
+    3% { opacity: .9; }
+    9% { opacity: .5; }
+}
+
+@keyframes splash-smoke {
+    from { transform: none; opacity: .9; }
+    to { transform: translate(-190%, -150%) scale(3); opacity: 0; }
+}
+
+@keyframes splash-shot {
+    from { transform: scale(.4); opacity: 1; }
+    40% { transform: scale(1.2); opacity: 1; }
+    to { transform: scale(1.4); opacity: 0; }
+}
+
+@keyframes splash-recoil { 25% { transform: translateX(-4%); } }
