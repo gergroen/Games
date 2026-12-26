@@ -30,7 +30,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     /// <summary>What the HUD shows. The page is only rendered again when one of these values changes.</summary>
     private readonly record struct Hud(
         GamePhase Phase, int Hp, int MaxHp, int Level, int XpPercent, int Wave, int Enemies, int Score,
-        int ShieldTime, int FirePowerTime, int SpeedBoostTime, string Banner, bool CanRestart);
+        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int DroneTime, int Missiles, string Banner, bool CanRestart);
 
     private sealed record BrowserFeatures(bool Fullscreen);
 
@@ -166,6 +166,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
             (player.Xp - levelStart) * 100 / (levelEnd - levelStart),
             Battlefield.Wave, Battlefield.Enemies.Count, Battlefield.Score,
             (int)Math.Ceiling(player.ShieldTime), (int)Math.Ceiling(player.FirePowerTime), (int)Math.Ceiling(player.SpeedBoostTime),
+            (int)Math.Ceiling(Battlefield.Drone?.RemainingTime ?? 0), player.Missiles,
             Battlefield.Banner, CanRestart);
     }
 

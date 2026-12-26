@@ -20,8 +20,9 @@ const PAD = { A: 0, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOW
  */
 export function createInput(container, canvas, signal, getPlayerPosition) {
   const keys = new Set();
-  const mouse = { x: 0, y: 0, seen: false, down: false };
+  const mouse = { x: 0, y: 0, seen: false, down: false, right: false };
   const actions = [];
+  let missilePressed = false;
   let padButtons = [];
 
   const isButton = target => target instanceof Element && target.closest('button, a') !== null;
@@ -32,6 +33,9 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (isButton(e.target) && (e.code === 'Space' || e.code === 'Enter')) return;
     if (e.code in ACTION_KEYS) {
       if (!e.repeat) actions.push(ACTION_KEYS[e.code]);
+      e.preventDefault();
+    } else if (e.code === 'KeyE') {
+      if (!e.repeat) missilePressed = true;
       e.preventDefault();
     } else if (e.code in MOVE_KEYS || e.code === 'Space') {
       keys.add(e.code);
@@ -50,11 +54,22 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     mouse.y = e.clientY - rect.top;
     mouse.seen = true;
   }, { signal });
-  canvas.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' && e.button === 0) mouse.down = true;
-  }, { signal });
-  window.addEventListener('pointerup', e => {
-    if (e.pointerType === 'mouse') mouse.down = false;
+  // While one mouse button is held, the others only show up in "buttons" of a pointermove
+  const updateButtons = e => {
+    if (e.pointerType !== 'mouse') return;
+    const onCanvas = e.target === canvas;
+    const right = (e.buttons & 2) !== 0;
+    if (right && !mouse.right && onCanvas) missilePressed = true;
+    mouse.right = right;
+    mouse.down = (e.buttons & 1) !== 0 && (mouse.down || onCanvas);
+  };
+  for (const type of ['pointerdown', 'pointermove', 'pointerup']) window.addEventListener(type, updateButtons, { signal });
+  canvas.addEventListener('contextmenu', e => e.preventDefault(), { signal });
+
+  // Not "click": that does not work while another finger holds a stick
+  container.querySelector('[data-action="missile"]').addEventListener('pointerdown', e => {
+    missilePressed = true;
+    e.preventDefault();
   }, { signal });
 
   // Show the joysticks as soon as someone touches the screen, also on a laptop with a touch screen
@@ -75,7 +90,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   }
 
   function readGamepad() {
-    const none = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, fire: false };
+    const none = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, fire: false, missile: false };
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected);
     if (!pad) { padButtons = []; return none; }
 
@@ -84,6 +99,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (justPressed(PAD.START)) actions.push('start-or-pause');
     if (justPressed(PAD.A)) actions.push('start');
     if (justPressed(PAD.SELECT)) actions.push('fullscreen');
+    const missile = justPressed(PAD.LB) || justPressed(PAD.RB);
     padButtons = pressed;
 
     const dpad = limit(
@@ -93,7 +109,8 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     return {
       move: isZero(stick) ? dpad : stick,
       aim: deadZone(pad.axes[2] ?? 0, pad.axes[3] ?? 0),
-      fire: [PAD.A, PAD.LB, PAD.RB, PAD.LT, PAD.RT].some(i => pressed[i])
+      fire: [PAD.A, PAD.LT, PAD.RT].some(i => pressed[i]),
+      missile
     };
   }
 
@@ -114,10 +131,13 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
       }
 
       const touchFire = Math.hypot(aimStick.value.x, aimStick.value.y) > TOUCH_FIRE_THRESHOLD;
+      const missile = pad.missile || missilePressed;
+      missilePressed = false;
       return {
         moveX: move.x, moveY: move.y,
         aimX: aim.x, aimY: aim.y,
-        fire: pad.fire || touchFire || mouse.down || keys.has('Space')
+        fire: pad.fire || touchFire || mouse.down || keys.has('Space'),
+        missile
       };
     },
     /** Returns the one-off actions (start, pause, mute, ...) since the previous call. */

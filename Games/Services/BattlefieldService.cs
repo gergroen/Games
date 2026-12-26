@@ -19,11 +19,24 @@ public class BattlefieldService
 
     private const double HitRadius = 21;
     private const double MuzzleDistance = 26;
-    private const int ProjectileDamage = 10;
     private const double PlayerProjectileSpeed = 420;
     private const double EnemyProjectileSpeed = 270;
     private const double PlayerProjectileRange = 620;
     private const double EnemyProjectileRange = 480;
+
+    public const int StartMissiles = 1;
+    public const int MaxMissiles = 6;
+    private const int MissilesPerPowerUp = 3;
+    private const int MissileDamage = 80;
+    private const int BlastDamage = 40;
+    private const double BlastRadius = 85;
+    private const double MissileHitRadius = 26;
+    private const double MissileSpeed = 340;
+    private const double MissileRange = 800;
+    private const double MissileTurnSpeed = 5; // radians per second
+    private const double MissileInterval = 0.4;
+
+    private const int DroneDamage = 5;
 
     private const double IntermissionDuration = 3;
     private const double WaveHealFactor = 0.3;
@@ -37,6 +50,7 @@ public class BattlefieldService
     private readonly Random _random;
     private readonly List<GameEvent> _events = [];
     private double _fireTimer;
+    private double _missileTimer;
     private double _powerUpTimer;
     private double _bannerTimer;
     private int _nextId = 1;
@@ -57,6 +71,7 @@ public class BattlefieldService
     public List<EnemyTank> Enemies { get; } = [];
     public List<Projectile> Projectiles { get; } = [];
     public List<PowerUp> PowerUps { get; } = [];
+    public Drone? Drone { get; private set; }
 
     public int Wave { get; private set; }
     public int Score { get; private set; }
@@ -85,7 +100,9 @@ public class BattlefieldService
         Projectiles.Clear();
         PowerUps.Clear();
         _events.Clear();
+        Drone = null;
         _fireTimer = 0;
+        _missileTimer = 0;
         _powerUpTimer = 6;
         Wave = 0;
         Score = 0;
@@ -123,8 +140,9 @@ public class BattlefieldService
             MapId,
             ToView(Player, "Player", Player.ShieldTime > 0),
             [.. Enemies.Select(e => ToView(e, e.Behavior.ToString(), false))],
-            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam))],
+            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam, p.IsMissile))],
             [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, Math.Round(p.RemainingTime, 1)))],
+            Drone is null ? null : new DroneView(Math.Round(Drone.X, 1), Math.Round(Drone.Y, 1), Math.Round(Drone.Angle, 3)),
             [.. _events]);
         _events.Clear();
         return frame;
@@ -133,6 +151,7 @@ public class BattlefieldService
     private void Step(double dt, PlayerInput input)
     {
         UpdatePlayer(dt, input);
+        UpdateDrone(dt);
         UpdateEnemies(dt);
         SeparateTanks();
         UpdateProjectiles(dt);
@@ -150,7 +169,7 @@ public class BattlefieldService
     private static PlayerTank CreatePlayer(int xp)
     {
         int level = PlayerProgression.LevelForXp(xp);
-        var player = new PlayerTank { X = WorldSize / 2, Y = WorldSize / 2, Angle = -Math.PI / 2, BarrelAngle = -Math.PI / 2, Xp = xp };
+        var player = new PlayerTank { X = WorldSize / 2, Y = WorldSize / 2, Angle = -Math.PI / 2, BarrelAngle = -Math.PI / 2, Xp = xp, Missiles = StartMissiles };
         ApplyLevel(player, level);
         player.Hp = player.MaxHp;
         return player;
@@ -187,6 +206,74 @@ public class BattlefieldService
             Fire(Player, Team.Player, 0);
             _fireTimer = Player.EffectiveFireInterval;
         }
+
+        _missileTimer -= dt;
+        if (input.Missile && _missileTimer <= 0) FireMissile();
+    }
+
+    /// <summary>Launches a missile at the enemy that fits the aim best. Without an enemy in range it is not wasted.</summary>
+    private void FireMissile()
+    {
+        if (Player.Missiles == 0 || FindMissileTarget() is not { } target) return;
+
+        // Roughly in the direction of the barrel, but never away from the target
+        double toTarget = Math.Atan2(target.Y - Player.Y, target.X - Player.X);
+        double angle = EnemyAi.RotateTowards(toTarget, Player.BarrelAngle, 0.6);
+        Player.Missiles--;
+        _missileTimer = MissileInterval;
+        var missile = new Projectile
+        {
+            X = Player.X + Math.Cos(angle) * MuzzleDistance,
+            Y = Player.Y + Math.Sin(angle) * MuzzleDistance,
+            Angle = angle,
+            Speed = MissileSpeed,
+            RemainingRange = MissileRange,
+            OwnerTeam = Team.Player,
+            Damage = MissileDamage,
+            IsMissile = true,
+            Target = target
+        };
+        Projectiles.Add(missile);
+        AddEvent(GameEventType.MissileFire, missile.X, missile.Y);
+    }
+
+    private EnemyTank? FindMissileTarget()
+    {
+        EnemyTank? best = null;
+        double bestScore = double.MaxValue;
+        foreach (var enemy in Enemies)
+        {
+            double dx = enemy.X - Player.X, dy = enemy.Y - Player.Y;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance > MissileRange) continue;
+
+            double offAim = Math.Abs(EnemyAi.AngleDifference(Player.BarrelAngle, Math.Atan2(dy, dx)));
+            double score = distance + 400 * offAim + (Map.HasLineOfSight(Player.X, Player.Y, enemy.X, enemy.Y) ? 0 : 600);
+            if (score >= bestScore) continue;
+            best = enemy;
+            bestScore = score;
+        }
+        return best;
+    }
+
+    private void UpdateDrone(double dt)
+    {
+        if (Drone is null) return;
+        if (DroneAi.Update(Drone, Player, Enemies, Map, dt))
+        {
+            Projectiles.Add(new Projectile
+            {
+                X = Drone.X,
+                Y = Drone.Y,
+                Angle = Drone.Angle,
+                Speed = PlayerProjectileSpeed,
+                RemainingRange = PlayerProjectileRange,
+                OwnerTeam = Team.Player,
+                Damage = DroneDamage
+            });
+            AddEvent(GameEventType.DroneFire, Drone.X, Drone.Y);
+        }
+        if (Drone.RemainingTime <= 0) Drone = null;
     }
 
     private void AddXp(int xp)
@@ -323,20 +410,29 @@ public class BattlefieldService
     {
         foreach (var projectile in Projectiles)
         {
+            if (projectile.IsMissile && projectile.Target is not { IsAlive: true })
+            {
+                projectile.Target = Enemies.Where(e => e.IsAlive)
+                    .MinBy(e => Math.Pow(e.X - projectile.X, 2) + Math.Pow(e.Y - projectile.Y, 2));
+            }
+            if (projectile.Target is { } target)
+            {
+                double toTarget = Math.Atan2(target.Y - projectile.Y, target.X - projectile.X);
+                projectile.Angle = EnemyAi.RotateTowards(projectile.Angle, toTarget, MissileTurnSpeed * dt);
+            }
+
             double distance = projectile.Speed * dt;
-            projectile.X += Math.Cos(projectile.Angle) * distance;
-            projectile.Y += Math.Sin(projectile.Angle) * distance;
+            double x = projectile.X + Math.Cos(projectile.Angle) * distance;
+            double y = projectile.Y + Math.Sin(projectile.Angle) * distance;
             projectile.RemainingRange -= distance;
 
-            if (projectile.RemainingRange <= 0)
-            {
-                projectile.IsSpent = true;
-            }
-            else if (!Map.IsFree(projectile.X, projectile.Y, 1))
-            {
-                projectile.IsSpent = true;
-                AddEvent(GameEventType.WallHit, projectile.X, projectile.Y);
-            }
+            bool hitsWall = !Map.IsFree(x, y, 1);
+            if (!hitsWall) (projectile.X, projectile.Y) = (x, y);
+            if (!hitsWall && projectile.RemainingRange > 0) continue;
+
+            projectile.IsSpent = true;
+            if (projectile.IsMissile) Explode(projectile, null);
+            else if (hitsWall) AddEvent(GameEventType.WallHit, x, y);
         }
     }
 
@@ -348,7 +444,7 @@ public class BattlefieldService
             {
                 var a = Projectiles[i];
                 var b = Projectiles[j];
-                if (a.IsSpent || b.IsSpent || a.OwnerTeam == b.OwnerTeam || !IsNear(a.X, a.Y, b.X, b.Y, 10)) continue;
+                if (a.IsSpent || b.IsSpent || a.OwnerTeam == b.OwnerTeam || a.IsMissile || b.IsMissile || !IsNear(a.X, a.Y, b.X, b.Y, 10)) continue;
                 a.IsSpent = b.IsSpent = true;
                 AddEvent(GameEventType.Hit, a.X, a.Y);
             }
@@ -370,7 +466,7 @@ public class BattlefieldService
         if (!Player.IsAlive || !IsNear(projectile.X, projectile.Y, Player.X, Player.Y, HitRadius)) return;
 
         projectile.IsSpent = true;
-        Player.Hp = Math.Max(0, Player.Hp - (Player.ShieldTime > 0 ? ProjectileDamage / 2 : ProjectileDamage));
+        Player.Hp = Math.Max(0, Player.Hp - (Player.ShieldTime > 0 ? projectile.Damage / 2 : projectile.Damage));
         AddEvent(GameEventType.PlayerHit, projectile.X, projectile.Y);
         if (Player.IsAlive) return;
 
@@ -381,24 +477,52 @@ public class BattlefieldService
 
     private void HitEnemy(Projectile projectile)
     {
+        double radius = projectile.IsMissile ? MissileHitRadius : HitRadius;
         foreach (var enemy in Enemies)
         {
-            if (!enemy.IsAlive || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, HitRadius)) continue;
+            if (!enemy.IsAlive || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, radius)) continue;
 
             projectile.IsSpent = true;
-            enemy.Hp = Math.Max(0, enemy.Hp - ProjectileDamage);
-            if (enemy.IsAlive)
+            if (projectile.IsMissile)
             {
-                AddEvent(GameEventType.Hit, projectile.X, projectile.Y);
+                Explode(projectile, enemy);
                 return;
             }
 
-            AddEvent(GameEventType.Kill, enemy.X, enemy.Y);
-            Score += 50 + 10 * Wave;
-            AddXp(KillXp);
-            if (_random.NextDouble() < PowerUpDropChance) AddPowerUp(enemy.X, enemy.Y);
+            DamageEnemy(enemy, projectile.Damage);
+            if (enemy.IsAlive) AddEvent(GameEventType.Hit, projectile.X, projectile.Y);
             return;
         }
+    }
+
+    /// <summary>Damages the enemy that was hit, and to a lesser extent the ones around it that are not behind a wall.</summary>
+    private void Explode(Projectile missile, EnemyTank? hit)
+    {
+        AddEvent(GameEventType.Explosion, missile.X, missile.Y);
+        foreach (var enemy in Enemies)
+        {
+            if (!enemy.IsAlive) continue;
+            if (enemy == hit)
+            {
+                DamageEnemy(enemy, missile.Damage);
+            }
+            else if (IsNear(missile.X, missile.Y, enemy.X, enemy.Y, BlastRadius)
+                && Map.HasLineOfSight(missile.X, missile.Y, enemy.X, enemy.Y))
+            {
+                DamageEnemy(enemy, BlastDamage);
+            }
+        }
+    }
+
+    private void DamageEnemy(EnemyTank enemy, int damage)
+    {
+        enemy.Hp = Math.Max(0, enemy.Hp - damage);
+        if (enemy.IsAlive) return;
+
+        AddEvent(GameEventType.Kill, enemy.X, enemy.Y);
+        Score += 50 + 10 * Wave;
+        AddXp(KillXp);
+        if (_random.NextDouble() < PowerUpDropChance) AddPowerUp(enemy.X, enemy.Y);
     }
 
     // --- Power-ups ---
@@ -438,6 +562,11 @@ public class BattlefieldService
             case PowerUpType.Shield: Player.ShieldTime = 15; break;
             case PowerUpType.FirePower: Player.FirePowerTime = 12; break;
             case PowerUpType.Speed: Player.SpeedBoostTime = 10; break;
+            case PowerUpType.Missiles: Player.Missiles = Math.Min(MaxMissiles, Player.Missiles + MissilesPerPowerUp); break;
+            case PowerUpType.Drone:
+                Drone ??= new Drone { X = Player.X, Y = Player.Y, OrbitAngle = Player.BarrelAngle };
+                Drone.RemainingTime = DroneAi.Duration;
+                break;
         }
 
         Score += 25;

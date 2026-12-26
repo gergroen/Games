@@ -92,6 +92,9 @@
 .tank-game .hud-effects .shield { background: #2f6fa8; }
 .tank-game .hud-effects .fire-power { background: #a8480c; }
 .tank-game .hud-effects .speed { background: #e8c531; color: #222; }
+.tank-game .hud-effects .drone { background: #1f7a70; }
+.tank-game .hud-effects .missiles { background: #6f48b5; }
+.tank-game .hud-effects i { font-style: normal; font-weight: 400; }
 
 .tank-game .hud-status {
     padding: .2rem .9rem;
@@ -196,6 +199,32 @@
 
 .tank-game .stick[data-stick="aim"] .knob { background: rgba(255, 150, 90, .7); }
 
+/* Above the right stick */
+.tank-game .missile-button {
+    --stick: 8.5rem;
+    position: absolute;
+    right: calc(var(--edge) + .6rem + (var(--stick) - 4.2rem) / 2);
+    bottom: calc(max(1.4rem, env(safe-area-inset-bottom)) + var(--stick) + .9rem);
+    display: none;
+    place-content: center;
+    place-items: center;
+    width: 4.2rem;
+    height: 4.2rem;
+    padding: 0;
+    border: 2px solid rgba(255, 255, 255, .5);
+    border-radius: 50%;
+    background: rgba(111, 72, 181, .85);
+    color: #fff;
+    font-size: .95rem;
+    font-weight: 700;
+    line-height: 1.1;
+    touch-action: none;
+}
+
+.tank-game .missile-button svg { width: 1.7rem; fill: #fff; }
+.tank-game.uses-touch .missile-button { display: grid; }
+.tank-game .missile-button[hidden] { display: none !important; }
+
 /* Start, pause and game over */
 .tank-game .overlay {
     position: absolute;
@@ -249,6 +278,7 @@
 
 @media (pointer: coarse) {
     .tank-game .sticks { display: flex; }
+    .tank-game .missile-button { display: grid; }
     .tank-game .for-touch { display: flex !important; }
     .tank-game .for-keyboard { display: none !important; }
 }
@@ -265,5 +295,12 @@
     .tank-game #radarCanvas { width: 6rem; height: 6rem; }
     .tank-game .stick { width: 7rem; height: 7rem; }
     .tank-game .knob { width: 3rem; height: 3rem; }
+
+    /* No room above the stick: next to it */
+    .tank-game .missile-button {
+        --stick: 7rem;
+        right: calc(var(--edge) + .6rem + var(--stick) + .9rem);
+        bottom: max(1.4rem, env(safe-area-inset-bottom));
+    }
     .tank-game .panel { padding: 1rem; gap: .5rem; }
 }
