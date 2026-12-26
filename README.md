@@ -20,7 +20,7 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 
 - Every wave has more and stronger enemies. Between waves your tank is partly repaired.
 - After every wave you **choose one of three upgrades**, such as a double barrel, shells that bounce off walls or thicker armor. They last until the end of the game.
-- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes before each of these attacks. Beating it gives a full repair, all your missiles back and two upgrades.
+- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes and sounds an alarm before each of these attacks. A military march plays during the fight, which gets fiercer when the boss has lost half of its health. Beating it gives a full repair, all your missiles back and two upgrades.
 - There are six kinds of normal enemies, each with its own colour and behaviour, and three special ones:
   - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
   - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
@@ -68,8 +68,10 @@ Games/
 │   └── PlayerProgressStore.cs    # Saves progress in local storage
 ├── Models/Tanks/                 # Tanks, kinds of enemies, upgrades, shots, input and the state of a frame
 └── wwwroot/
-    ├── js/tanks/                 # game.js (loop), input.js, audio.js, renderer.js and what it draws:
+    ├── js/tanks/                 # game.js (loop), input.js, renderer.js and what it draws:
     │                             #   shapes.js (tanks), scenery.js and props.js (the map), worlds.js (colours)
+    │                             # audio.js (plays everything), sounds.js (every sound), music.js (the march against a boss)
+    │                             #   and synth.js (the instruments; there are no audio files)
     ├── js/pwa.js                 # Registers the service worker and offers updates
     └── service-worker.published.js
 Games.Tests/                      # Unit tests

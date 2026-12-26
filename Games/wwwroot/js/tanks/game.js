@@ -32,8 +32,9 @@ export function focusGame() {
   session?.focus();
 }
 
-/** The last drawn frame; used by the browser tests. */
+/** The last drawn frame and the state of the sound; used by the browser tests. */
 export const getLastFrame = () => session?.lastFrame ?? null;
+export const getAudioState = () => audio.getState();
 
 function createSession(dotNetRef, container) {
   const canvas = container.querySelector('#tankCanvas');
@@ -53,9 +54,13 @@ function createSession(dotNetRef, container) {
 
   for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, audio.unlock, { signal });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) return;
+    if (!document.hidden) {
+      audio.resume();
+      return;
+    }
     input.release();
     dotNetRef.invokeMethod('Pause');
+    audio.suspend();
   }, { signal });
 
   function runAction(action) {
@@ -100,11 +105,8 @@ function createSession(dotNetRef, container) {
     }
     lastFrame = frame;
 
-    for (const event of frame.events) {
-      const distance = Math.hypot(event.x - frame.player.x, event.y - frame.player.y);
-      audio.play(event.type, Math.max(0, 1 - distance / 900));
-      if (event.type === 'PlayerHit') vibrate();
-    }
+    audio.update(frame);
+    if (frame.events.some(event => event.type === 'PlayerHit')) vibrate();
     renderer.draw(frame, Math.min(dt, 0.1));
   }
 
@@ -129,6 +131,7 @@ function createSession(dotNetRef, container) {
       cancelAnimationFrame(request);
       resizeObserver.disconnect();
       listeners.abort();
+      audio.stop();
     }
   };
 }

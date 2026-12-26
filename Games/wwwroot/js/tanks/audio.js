@@ -1,110 +1,143 @@
-// Sound effects, generated with the Web Audio API.
+// Plays the sounds and the music that belong to what happens in the game.
+import { createMusicPlayer, recordMusic } from './music.js';
+import { SOUNDS, recordSound } from './sounds.js';
+
+const HEARING_DISTANCE = 900;
+const PAN_DISTANCE = 600;
+const EFFECTS_VOLUME = 0.62;
+const MUSIC_VOLUME = 0.17;
 
 let context = null;
-let master = null;
-let noise = null;
+let mixer = null;
+let music = null;
+let soundRecording = null; // becomes a promise as soon as it starts
+let musicRecording = null;
 let muted = false;
+let isBossWave = false;
+const recordings = new Map(); // name of a sound -> its recording
+const lastPlayed = new Map();
 
 /** Browsers only allow sound after a click, tap or key press, so call this from one. */
 export function unlock() {
   if (!context) {
-    const AudioContext = window.AudioContext ?? window.webkitAudioContext;
-    if (!AudioContext) return;
+    if (!window.AudioContext) return;
     context = new AudioContext();
-    master = context.createGain();
-    master.gain.value = muted ? 0 : 1;
-    master.connect(context.destination);
-    noise = context.createBuffer(1, context.sampleRate * 0.4, context.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    mixer = createMixer(context);
+    mixer.master.gain.value = muted ? 0 : 1;
+    music = createMusicPlayer(context, mixer.music);
   }
-  if (context.state === 'suspended') context.resume().catch(() => {});
+  if (context.state !== 'running') context.resume().catch(() => {});
 }
 
 export function setMuted(value) {
   muted = value;
-  if (master) master.gain.value = muted ? 0 : 1;
+  mixer?.master.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.02);
+  if (!muted) prepareSounds();
 }
 
-/** Plays the sound of a game event; volume is 0 to 1. */
-export function play(type, volume = 1) {
-  if (!context || muted || volume <= 0.02) return;
-  switch (type) {
-    case 'PlayerFire': tone('square', 420, 150, 0.12, 0.16 * volume); break;
-    case 'EnemyFire': tone('square', 260, 110, 0.14, 0.12 * volume); break;
-    case 'MissileFire': burst(0.35, 0.4 * volume, 1400); tone('sawtooth', 120, 420, 0.3, 0.14 * volume); break;
-    case 'DroneFire': tone('triangle', 900, 500, 0.06, 0.1 * volume); break;
-    case 'JetFire': burst(0.06, 0.22 * volume, 2600); break;
-    case 'Airstrike': melody('square', [1175, 1175, 1568], 0.09, 0.06); flyOver(2.1, 4.6, 0.55); break;
-    case 'Explosion': burst(0.4, 0.6 * volume, 450); tone('sine', 110, 30, 0.4, 0.5 * volume); break;
-    case 'MineLaid': tone('sine', 320, 170, 0.12, 0.14 * volume); break;
-    case 'ArmorHit': tone('triangle', 2100, 1500, 0.08, 0.16 * volume); break;
-    case 'BossStart': melody('sawtooth', [110, 104, 98, 73], 0.22, 0.16); break;
-    case 'BossWarning': tone('sawtooth', 180, 520, 0.7, 0.14 * volume); break;
-    case 'Reinforcement': tone('square', 330, 660, 0.18, 0.08 * volume); break;
-    case 'BossKill': burst(0.4, 0.8 * volume, 420); tone('sawtooth', 190, 25, 1.2, 0.5 * volume); break;
-    case 'UpgradeChosen': melody('triangle', [440, 587, 880], 0.07, 0.2); break;
-    case 'Hit': burst(0.1, 0.25 * volume, 1800); break;
-    case 'WallHit': burst(0.06, 0.12 * volume, 900); break;
-    case 'PlayerHit': burst(0.2, 0.45 * volume, 700); tone('sawtooth', 160, 60, 0.2, 0.25 * volume); break;
-    case 'Kill': burst(0.4, 0.5 * volume, 600); tone('sawtooth', 150, 35, 0.45, 0.35 * volume); break;
-    case 'PowerUp': melody('triangle', [523, 784], 0.08, 0.2); break;
-    case 'LevelUp': melody('triangle', [523, 659, 784, 1047], 0.09, 0.2); break;
-    case 'WaveStart': melody('square', [196, 262], 0.14, 0.1); break;
-    case 'WaveCleared': melody('triangle', [392, 523, 659], 0.12, 0.2); break;
-    case 'GameOver': melody('square', [392, 370, 349, 330, 262, 196], 0.24, 0.12); break;
+/** Silences everything when the page is no longer visible. */
+export function suspend() {
+  music?.pause();
+  context?.suspend().catch(() => {});
+}
+
+export function resume() {
+  context?.resume().catch(() => {}); // refused when there was no click yet
+}
+
+/** Ends the music, for example when the player goes to another page. */
+export function stop() {
+  music?.stop(0.3);
+}
+
+/** Used by the browser tests. */
+export const getState = () => ({
+  sounds: [...recordings.keys()],
+  isMusicReady: music?.isReady ?? false,
+  music: music?.isPlaying ? (music.isAngry ? 'angry' : 'march') : 'silent'
+});
+
+/** Makes all sounds, once and in the background. That is allowed before the first click, so they are ready when the game starts. */
+function prepareSounds() {
+  soundRecording ??= (async () => {
+    for (const [name, sound] of Object.entries(SOUNDS)) recordings.set(name, await recordSound(sound));
+  })();
+}
+
+/** This takes longer, so it only happens when the player gets further than the first wave. */
+function prepareMusic() {
+  if (muted) return;
+  musicRecording ??= soundRecording.then(recordMusic).then(music.load);
+}
+
+/** Everything goes through a limiter, so many sounds at once do not distort. */
+function createMixer(context) {
+  const master = context.createGain();
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -6;
+  limiter.knee.value = 6;
+  limiter.ratio.value = 12;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.18;
+  limiter.connect(master).connect(context.destination);
+
+  const effects = context.createGain();
+  effects.gain.value = EFFECTS_VOLUME;
+  effects.connect(limiter);
+  const music = context.createGain();
+  music.gain.value = MUSIC_VOLUME;
+  music.connect(limiter);
+  return { master, effects, music };
+}
+
+/** Plays the sounds of a frame and starts and stops the music. */
+export function update(frame) {
+  if (!context) return;
+  for (const { type, x, y } of frame.events) {
+    if (type === 'BossStart') isBossWave = true;
+    if (type === 'WaveStart') isBossWave = false;
+    if (type === 'WaveCleared') prepareMusic();
+    const dx = x - frame.player.x, dy = y - frame.player.y;
+    const name = type === 'WaveCleared' && isBossWave ? 'BossVictory' : type;
+    play(name, 1 - Math.hypot(dx, dy) / HEARING_DISTANCE, dx / PAN_DISTANCE);
+  }
+
+  const boss = frame.enemies.find(enemy => enemy.kind === 'Boss');
+  if (!boss || frame.phase === 'GameOver') music.stop(boss ? 1.5 : 0.4);
+  else if (frame.phase === 'Paused') music.pause();
+  else {
+    prepareMusic();
+    music.play(boss.hp * 2 < boss.maxHp);
   }
 }
 
-function envelope(start, duration, volume) {
-  const gain = context.createGain();
-  gain.gain.setValueAtTime(volume, start);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  gain.connect(master);
-  return gain;
+/** Volume is 0 to 1 and pan -1 (left) to 1 (right). */
+function play(name, volume, pan) {
+  const recording = recordings.get(name), time = context.currentTime;
+  const { length, variants, level, gap = 0 } = SOUNDS[name];
+  if (!recording || muted || volume <= 0.02 || time - (lastPlayed.get(name) ?? -1) < gap) return;
+  lastPlayed.set(name, time);
+  playRecording(context, mixer.effects, recording, { time, length, variants, volume: volume * level, distance: 1 - volume, pan });
 }
 
-function tone(shape, from, to, duration, volume, start = context.currentTime) {
-  const oscillator = context.createOscillator();
-  oscillator.type = shape;
-  oscillator.frequency.setValueAtTime(from, start);
-  oscillator.frequency.exponentialRampToValueAtTime(to, start + duration);
-  oscillator.connect(envelope(start, duration, volume));
-  oscillator.start(start);
-  oscillator.stop(start + duration);
-}
-
-function burst(duration, volume, cutoff) {
-  const start = context.currentTime;
+function playRecording(context, output, recording, { time, length, variants, volume, distance, pan }) {
   const source = context.createBufferSource();
-  source.buffer = noise;
-  const filter = context.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = cutoff;
-  source.connect(filter).connect(envelope(start, duration, volume));
-  source.start(start, 0, duration);
-}
-
-/** Jets that come closer, are overhead after "peak" seconds and fly away again. */
-function flyOver(peak, duration, volume) {
-  const start = context.currentTime, end = start + duration;
-  const source = context.createBufferSource();
-  source.buffer = noise;
-  source.loop = true;
-  const filter = context.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(220, start);
-  filter.frequency.exponentialRampToValueAtTime(1600, start + peak);
-  filter.frequency.exponentialRampToValueAtTime(180, end);
+  source.buffer = recording;
+  if (variants > 1) source.playbackRate.value = 0.94 + Math.random() * 0.12;
   const gain = context.createGain();
-  gain.gain.setValueAtTime(0.001, start);
-  gain.gain.exponentialRampToValueAtTime(volume, start + peak);
-  gain.gain.exponentialRampToValueAtTime(0.001, end);
-  source.connect(filter).connect(gain).connect(master);
-  source.start(start);
-  source.stop(end);
-}
-
-function melody(shape, notes, tempo, volume) {
-  notes.forEach((note, i) => tone(shape, note, note, tempo * 1.4, volume, context.currentTime + i * tempo));
+  gain.gain.value = volume;
+  let last = source.connect(gain);
+  if (distance > 0.15) { // far away you hear the low tones best
+    const air = context.createBiquadFilter();
+    air.type = 'lowpass';
+    air.frequency.value = 700 + 15000 * (1 - distance) ** 2;
+    last = last.connect(air);
+  }
+  if (Math.abs(pan) > 0.05) {
+    const panner = context.createStereoPanner();
+    panner.pan.value = Math.max(-0.8, Math.min(0.8, pan));
+    last = last.connect(panner);
+  }
+  last.connect(output);
+  source.start(time, Math.floor(Math.random() * variants) * length, length);
 }
