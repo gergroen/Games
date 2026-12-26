@@ -1,4 +1,4 @@
-// The shapes of tanks, missiles, mines and the drone. They are drawn around the origin and point to the right.
+// The shapes of tanks, missiles, mines, the drone and the jets. They are drawn around the origin and point to the right.
 
 const TANK_COLORS = {
   Player: { hull: '#4f9d3a', turret: '#6cc04f' },
@@ -185,6 +185,50 @@ export function drawDroneShape(ctx, rotorAngle) {
     ctx.lineTo(x + dx, y + dy);
     ctx.stroke();
   }
+}
+
+const JET_WINGS = new Path2D('M16 6L-16 38L-29 38L-22 6ZM16 -6L-16 -38L-29 -38L-22 -6ZM-30 5L-44 19L-51 19L-45 5ZM-30 -5L-44 -19L-51 -19L-45 -5Z');
+const JET_BODY = new Path2D('M52 0L34 5L12 8L-42 8L-46 5L-46 -5L-42 -8L12 -8L34 -5Z');
+
+/** A jet of the airstrike; the flames are left out without a length. */
+export function drawJetShape(ctx, flame = 0, body = '#9aa6b0', wings = '#7c8893') {
+  if (flame > 0) {
+    // Trails from the wing tips
+    const trail = ctx.createLinearGradient(-25, 0, -190, 0);
+    trail.addColorStop(0, 'rgba(255,255,255,0.55)');
+    trail.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = trail;
+    ctx.fillRect(-190, 36, 165, 2.5);
+    ctx.fillRect(-190, -38.5, 165, 2.5);
+    for (const y of [-4, 4]) {
+      ctx.fillStyle = '#ff8a2b';
+      triangle(ctx, -45, y - 3.5, -45 - flame, y, -45, y + 3.5);
+      ctx.fillStyle = '#fff0b8';
+      triangle(ctx, -45, y - 2, -45 - flame / 2, y, -45, y + 2);
+    }
+  }
+  ctx.fillStyle = wings;
+  ctx.fill(JET_WINGS);
+  ctx.fillStyle = body;
+  ctx.fill(JET_BODY);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(-42, -0.8, 56, 1.6);
+  ctx.fillStyle = '#24394d';
+  ctx.beginPath();
+  ctx.ellipse(25, 0, 10, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+export function drawJetShadow(ctx) {
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fill(JET_WINGS);
+  ctx.fill(JET_BODY);
+}
+
+/** The colour of the player, so it is clear whose jets these are. */
+export function drawJetMarks(ctx) {
+  ctx.fillStyle = TANK_COLORS.Player.turret;
+  for (const y of [-24, 24]) circle(ctx, -14, y, 4.2);
 }
 
 export function circle(ctx, x, y, radius) {

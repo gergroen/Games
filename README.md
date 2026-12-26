@@ -6,11 +6,11 @@
 
 ## Controls
 
-| | Drive | Aim | Fire | Missile |
-|---|---|---|---|---|
-| **Keyboard and mouse** | WASD or arrow keys | Mouse | Hold the mouse button or space bar | Right mouse button or `E` |
-| **Gamepad** | Left stick or D-pad | Right stick | Hold a trigger or A | Bumper |
-| **Touch** | Left stick | Right stick | Automatic while you aim | Rocket button |
+| | Drive | Aim | Fire | Missile | Airstrike |
+|---|---|---|---|---|---|
+| **Keyboard and mouse** | WASD or arrow keys | Mouse | Hold the mouse button or space bar | Right mouse button or `E` | `Q` |
+| **Gamepad** | Left stick or D-pad | Right stick | Hold a trigger or A | Bumper | Y |
+| **Touch** | Left stick | Right stick | Automatic while you aim | Rocket button | Jet button |
 
 Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad and then `Enter` or A.
 
@@ -24,16 +24,17 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 - There are six kinds of normal enemies, each with its own colour and behaviour, and three special ones:
   - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
   - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
-  - The **heavy tank** (from wave 6) is only vulnerable from behind. It turns slowly, so drive around it. Missiles go through its armor.
+  - The **heavy tank** (from wave 6) is only vulnerable from behind. It turns slowly, so drive around it. Missiles and airstrikes go through its armor.
 - There are four **worlds**. Choose where you start; after every boss you go to the next one.
   - Grassland: nothing special.
   - Desert: soft sand slows every tank down.
   - Snow: tanks slide.
   - Night: you only see what is lit, and your headlight follows your barrel.
 - Walls stop shots, so use them as cover.
-- Power-ups: repair, shield, rapid fire, speed, missiles and an attack drone.
+- Power-ups: repair, shield, rapid fire, speed, missiles, an attack drone and an airstrike.
 - **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more, up to six.
 - **The attack drone** circles around you for 15 seconds and shoots at enemies nearby.
+- **The airstrike** is kept until you call it. Three jets then fly over you in formation, towards the enemy you aim at. They attack everything in front of them with missiles and guns, also behind walls. You can keep two.
 - Destroying tanks gives XP. A higher level means more health, more speed and faster fire. Your XP, best score and best wave are kept in the browser.
 - The game can be installed as an app and works without an internet connection after the first visit.
 
@@ -56,6 +57,7 @@ Games/
 ├── Services/
 │   ├── BattlefieldService.cs     # The simulation: player, waves, upgrades, power-ups, score
 │   ├── BattlefieldService.Combat.cs  # Shots, missiles, mines, explosions and damage
+│   ├── BattlefieldService.Airstrike.cs  # The jets of an airstrike
 │   ├── Waves.cs                  # Which enemies a wave has
 │   ├── EnemyAi.cs                # How enemies drive, aim and fire
 │   ├── BossAi.cs                 # The special attacks of a boss

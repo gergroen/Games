@@ -1,5 +1,7 @@
 // Draws the battlefield and the radar on canvas.
-import { circle as fillCircle, drawDroneShape, drawMineShape, drawMissileShape, drawTankShape } from './shapes.js';
+import {
+  circle as fillCircle, drawDroneShape, drawJetMarks, drawJetShadow, drawJetShape, drawMineShape, drawMissileShape, drawTankShape
+} from './shapes.js';
 import { WORLDS, createBeamSprite, createGlowSprite, createGroundTile, createSandSprite } from './worlds.js';
 
 // The shortest side of the screen always shows this much of the world, so a phone and a large
@@ -19,7 +21,8 @@ const POWER_UPS = {
   FirePower: { color: '#f08c2e', symbol: '✹' },
   Speed: { color: '#e8c531', symbol: '⚡\uFE0E' },
   Missiles: { color: '#7d55c7', draw: ctx => { ctx.rotate(-Math.PI / 4); ctx.scale(0.85, 0.85); drawMissileShape(ctx); } },
-  Drone: { color: '#2a9d90', draw: ctx => { ctx.rotate(-Math.PI / 2); ctx.scale(0.72, 0.72); drawDroneShape(ctx, 0.4); } }
+  Drone: { color: '#2a9d90', draw: ctx => { ctx.rotate(-Math.PI / 2); ctx.scale(0.72, 0.72); drawDroneShape(ctx, 0.4); } },
+  Airstrike: { color: '#46627f', draw: ctx => { ctx.rotate(-Math.PI / 4); ctx.scale(0.24, 0.24); drawJetShape(ctx, 0, '#fff', '#fff'); } }
 };
 
 export function createRenderer(canvas, radarCanvas) {
@@ -100,11 +103,14 @@ export function createRenderer(canvas, radarCanvas) {
     frame.powerUps.forEach(drawPowerUp);
     if (frame.phase !== 'GameOver') drawTank(frame.player);
     frame.enemies.forEach(drawTank);
-    frame.shots.forEach(drawShot);
+    frame.shots.filter(s => !s.fromAir).forEach(drawShot);
     map.obstacles.forEach(drawWall);
     if (frame.drone && frame.phase !== 'GameOver') drawDrone(frame.drone);
+    frame.jets.forEach(drawShadowOfJet);
+    frame.shots.filter(s => s.fromAir).forEach(drawShot);
     drawParticles();
     [frame.player, ...frame.enemies].forEach(drawHealthBar);
+    frame.jets.forEach(drawJet);
     if (world.hasSnowfall && !reducedMotion.matches) drawSnowfall();
     if (world.isDark) drawDarkness(frame);
     drawRadar(frame);
@@ -176,6 +182,10 @@ export function createRenderer(canvas, radarCanvas) {
     for (const mine of frame.mines) if (isLit(mine)) shine(mine.x, mine.y, 34);
     for (const powerUp of frame.powerUps) shine(powerUp.x, powerUp.y, 48);
     if (frame.drone) shine(frame.drone.x, frame.drone.y, 60);
+    for (const jet of frame.jets) {
+      shine(jet.x, jet.y, 130);
+      headlight(jet, jet.angle, 460);
+    }
     for (const p of particles) if (p.isLight) shine(p.x, p.y, p.size * 2.5);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -329,6 +339,27 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.restore();
   }
 
+  /** Jets fly much higher than the drone, so their shadow is far away. */
+  function drawShadowOfJet(jet) {
+    drawJetPart(jet, 55, 75, drawJetShadow);
+  }
+
+  function drawJet(jet) {
+    drawJetPart(jet, 0, 0, () => {
+      drawJetShape(ctx, random(20, 34));
+      drawJetMarks(ctx);
+    });
+  }
+
+  function drawJetPart(jet, offsetX, offsetY, drawShape) {
+    if (!isVisible(jet.x, jet.y, 200)) return;
+    ctx.save();
+    ctx.translate(jet.x + offsetX, jet.y + offsetY);
+    ctx.rotate(jet.angle);
+    drawShape(ctx);
+    ctx.restore();
+  }
+
   function drawPowerUp(powerUp) {
     if (!isVisible(powerUp.x, powerUp.y, 30)) return;
     if (powerUp.remainingTime < 5 && Math.sin(time * 12) < -0.2) return; // blinks before it disappears
@@ -362,6 +393,7 @@ export function createRenderer(canvas, radarCanvas) {
       case 'PlayerFire':
       case 'EnemyFire':
       case 'MissileFire':
+      case 'JetFire':
         addParticle({ ...event, life: 0.08, size: 9, color: '255,220,120', alpha: 0.9 });
         break;
       case 'Explosion':
@@ -451,6 +483,7 @@ export function createRenderer(canvas, radarCanvas) {
     frame.powerUps.forEach(p => mark(p, '#ffe14d', dot * 0.8));
     frame.mines.forEach(m => mark(m, '#ff9a3d', dot * 0.5));
     frame.enemies.forEach(e => mark(e, '#ff5b50', dot * e.radius / NORMAL_RADIUS));
+    frame.jets.forEach(j => mark(j, '#fff', dot));
     mark(frame.player, '#7fe05f', dot * 1.2);
   }
 

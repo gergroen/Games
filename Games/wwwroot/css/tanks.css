@@ -102,6 +102,7 @@
 .tank-game .hud-effects .speed { background: #e8c531; color: #222; }
 .tank-game .hud-effects .drone { background: #1f7a70; }
 .tank-game .hud-effects .missiles { background: #6f48b5; }
+.tank-game .hud-effects .airstrikes { background: #46627f; }
 .tank-game .hud-effects i { font-style: normal; font-weight: 400; }
 
 .tank-game .hud-status {
@@ -214,8 +215,8 @@
 
 .tank-game .stick[data-stick="aim"] .knob { background: rgba(255, 150, 90, .7); }
 
-/* Above the right stick */
-.tank-game .missile-button {
+/* Above the right stick, next to each other */
+.tank-game .weapon-button {
     --stick: 8.5rem;
     position: absolute;
     right: calc(var(--edge) + .6rem + (var(--stick) - 4.2rem) / 2);
@@ -236,9 +237,14 @@
     touch-action: none;
 }
 
-.tank-game .missile-button svg { width: 1.7rem; fill: #fff; }
-.tank-game.uses-touch .missile-button { display: grid; }
-.tank-game .missile-button[hidden] { display: none !important; }
+.tank-game .airstrike-button {
+    background: rgba(70, 98, 127, .9);
+    transform: translateX(-4.9rem);
+}
+
+.tank-game .weapon-button svg { width: 1.7rem; fill: #fff; }
+.tank-game.uses-touch .weapon-button { display: grid; }
+.tank-game .weapon-button[hidden] { display: none !important; }
 
 /* Start, pause and game over */
 .tank-game .overlay {
@@ -276,7 +282,8 @@
     text-align: left;
 }
 
-.tank-game .controls li { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0; }
+.tank-game .controls li { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0; text-align: right; }
+.tank-game .controls b { white-space: nowrap; }
 .tank-game .for-touch { display: none !important; }
 
 .tank-game .panel button {
@@ -346,7 +353,7 @@
 
 @media (pointer: coarse) {
     .tank-game .sticks { display: flex; }
-    .tank-game .missile-button { display: grid; }
+    .tank-game .weapon-button { display: grid; }
     .tank-game .for-touch { display: flex !important; }
     .tank-game .for-keyboard { display: none !important; }
 }
@@ -375,12 +382,13 @@
     .tank-game .stick { width: 7rem; height: 7rem; }
     .tank-game .knob { width: 3rem; height: 3rem; }
 
-    /* No room above the stick: next to it */
-    .tank-game .missile-button {
+    /* No room above the stick: next to it, above each other */
+    .tank-game .weapon-button {
         --stick: 7rem;
         right: calc(var(--edge) + .6rem + var(--stick) + .9rem);
         bottom: max(1.4rem, env(safe-area-inset-bottom));
     }
+    .tank-game .airstrike-button { transform: translateY(-4.9rem); }
     .tank-game .overlay { padding: .5rem; }
     .tank-game .panel { width: min(100%, 36rem); padding: .75rem 1rem; gap: .5rem; }
     .tank-game .panel h1 { font-size: 1.5rem; }
@@ -388,4 +396,5 @@
     .tank-game .panel button { padding: .5rem 1rem; }
     .tank-game .panel .world { padding: 1.3rem .1rem .2rem; background-size: 100% 200%; background-position: 0 -.4rem; }
     .tank-game .controls { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+    .tank-game .controls li:last-child { grid-column: 1 / -1; }
 }
