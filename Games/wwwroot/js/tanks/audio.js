@@ -32,6 +32,9 @@ export function play(type, volume = 1) {
   switch (type) {
     case 'PlayerFire': tone('square', 420, 150, 0.12, 0.16 * volume); break;
     case 'EnemyFire': tone('square', 260, 110, 0.14, 0.12 * volume); break;
+    case 'MissileFire': burst(0.35, 0.4 * volume, 1400); tone('sawtooth', 120, 420, 0.3, 0.14 * volume); break;
+    case 'DroneFire': tone('triangle', 900, 500, 0.06, 0.1 * volume); break;
+    case 'Explosion': burst(0.4, 0.6 * volume, 450); tone('sine', 110, 30, 0.4, 0.5 * volume); break;
     case 'Hit': burst(0.1, 0.25 * volume, 1800); break;
     case 'WallHit': burst(0.06, 0.12 * volume, 900); break;
     case 'PlayerHit': burst(0.2, 0.45 * volume, 700); tone('sawtooth', 160, 60, 0.2, 0.25 * volume); break;

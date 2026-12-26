@@ -22,7 +22,9 @@ const POWER_UPS = {
   Health: { color: '#e5484d', symbol: '✚' },
   Shield: { color: '#4f95d2', symbol: '⛨' },
   FirePower: { color: '#f08c2e', symbol: '✹' },
-  Speed: { color: '#e8c531', symbol: '⚡\uFE0E' }
+  Speed: { color: '#e8c531', symbol: '⚡\uFE0E' },
+  Missiles: { color: '#7d55c7', draw: ctx => { ctx.rotate(-Math.PI / 4); ctx.scale(0.85, 0.85); drawMissileShape(ctx); } },
+  Drone: { color: '#2a9d90', draw: ctx => { ctx.rotate(-Math.PI / 2); ctx.scale(0.72, 0.72); drawDroneShape(ctx, 0.4); } }
 };
 
 export function createRenderer(canvas, radarCanvas) {
@@ -66,7 +68,10 @@ export function createRenderer(canvas, radarCanvas) {
     if (running) {
       time += dt;
       shake = Math.max(0, shake - dt * 30);
-      if (frame.phase === 'Playing') [frame.player, ...frame.enemies].forEach(leaveTrack);
+      if (frame.phase === 'Playing') {
+        [frame.player, ...frame.enemies].forEach(leaveTrack);
+        frame.shots.filter(s => s.missile).forEach(leaveSmoke);
+      }
       frame.events.forEach(addEffects);
       updateParticles(dt);
       if (lastTrack.size > 200) lastTrack.clear();
@@ -89,6 +94,7 @@ export function createRenderer(canvas, radarCanvas) {
     frame.enemies.forEach(drawTank);
     frame.shots.forEach(drawShot);
     map.obstacles.forEach(drawWall);
+    if (frame.drone && frame.phase !== 'GameOver') drawDrone(frame.drone);
     drawParticles();
     [frame.player, ...frame.enemies].forEach(drawHealthBar);
     drawRadar(frame);
@@ -246,6 +252,14 @@ export function createRenderer(canvas, radarCanvas) {
 
   function drawShot(shot) {
     if (!isVisible(shot.x, shot.y, 20)) return;
+    if (shot.missile) {
+      ctx.save();
+      ctx.translate(shot.x, shot.y);
+      ctx.rotate(shot.angle);
+      drawMissileShape(ctx, random(8, 15));
+      ctx.restore();
+      return;
+    }
     const dx = Math.cos(shot.angle), dy = Math.sin(shot.angle);
     ctx.lineCap = 'round';
     ctx.strokeStyle = shot.team === 'Player' ? 'rgba(255,230,120,0.4)' : 'rgba(255,120,80,0.4)';
@@ -257,10 +271,26 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.lineCap = 'butt';
   }
 
+  function leaveSmoke(missile) {
+    const x = missile.x - Math.cos(missile.angle) * 16, y = missile.y - Math.sin(missile.angle) * 16;
+    addParticle({ x, y, vx: random(-8, 8), vy: random(-8, 8), life: random(0.5, 0.9), size: 3, grow: 12, color: '215,215,205', alpha: 0.5 });
+  }
+
+  /** The drone flies, so it is drawn above the walls with its shadow further away. */
+  function drawDrone(drone) {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    circle(drone.x + 12, drone.y + 18, 12);
+    ctx.save();
+    ctx.translate(drone.x, drone.y);
+    ctx.rotate(drone.angle);
+    drawDroneShape(ctx, time * 40);
+    ctx.restore();
+  }
+
   function drawPowerUp(powerUp) {
     if (!isVisible(powerUp.x, powerUp.y, 30)) return;
     if (powerUp.remainingTime < 5 && Math.sin(time * 12) < -0.2) return; // blinks before it disappears
-    const { color, symbol } = POWER_UPS[powerUp.type];
+    const { color, symbol, draw: drawIcon } = POWER_UPS[powerUp.type];
     const radius = 15 + Math.sin(time * 3) * 1.5;
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     circle(powerUp.x + 3, powerUp.y + 4, radius);
@@ -269,6 +299,13 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
     ctx.stroke();
+    if (drawIcon) {
+      ctx.save();
+      ctx.translate(powerUp.x, powerUp.y);
+      drawIcon(ctx);
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 17px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -282,7 +319,13 @@ export function createRenderer(canvas, radarCanvas) {
     switch (event.type) {
       case 'PlayerFire':
       case 'EnemyFire':
+      case 'MissileFire':
         addParticle({ ...event, life: 0.08, size: 9, color: '255,220,120', alpha: 0.9 });
+        break;
+      case 'Explosion':
+        addParticle({ ...event, life: 0.35, size: 20, grow: 190, color: '255,200,90', alpha: 0.7 });
+        explode(event, 22, 260, '255,170,60', 0.6);
+        if (!reducedMotion.matches) shake = Math.max(shake, 6);
         break;
       case 'WallHit': explode(event, 5, 90, '190,180,160', 0.3); break;
       case 'Hit': explode(event, 8, 130, '255,190,90', 0.35); break;
@@ -379,6 +422,56 @@ export function createRenderer(canvas, radarCanvas) {
   }
 
   return { resize, setMap, draw, getPlayerPosition: () => playerPosition };
+}
+
+/** An anti-tank missile that points to the right; the flame is left out without a length. */
+function drawMissileShape(ctx, flame = 0) {
+  if (flame > 0) {
+    ctx.fillStyle = '#ffb13d';
+    triangle(ctx, -11, -3, -11 - flame, 0, -11, 3);
+  }
+  ctx.fillStyle = '#3a3b36';
+  triangle(ctx, -11, -8, -3, 0, -11, 8);
+  ctx.fillStyle = '#eceade';
+  ctx.fillRect(-11, -3.5, 18, 7);
+  ctx.fillStyle = '#e5484d';
+  triangle(ctx, 7, -3.5, 14, 0, 7, 3.5);
+}
+
+/** The attack drone that points to the right. */
+function drawDroneShape(ctx, rotorAngle) {
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#2b2c27';
+  ctx.beginPath();
+  for (const [x, y] of [[10, 10], [10, -10], [-10, 10], [-10, -10]]) { ctx.moveTo(0, 0); ctx.lineTo(x, y); }
+  ctx.stroke();
+  ctx.fillStyle = '#2b2c27';
+  ctx.fillRect(4, -1.5, 13, 3);
+  ctx.fillStyle = '#d9f7d0';
+  ctx.beginPath();
+  ctx.roundRect(-7, -5, 14, 10, 4);
+  ctx.fill();
+  for (const [x, y] of [[10, 10], [10, -10], [-10, 10], [-10, -10]]) {
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    const dx = Math.cos(rotorAngle + x) * 6.5, dy = Math.sin(rotorAngle + x) * 6.5;
+    ctx.beginPath();
+    ctx.moveTo(x - dx, y - dy);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+  }
+}
+
+function triangle(ctx, x1, y1, x2, y2, x3, y3) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.fill();
 }
 
 const random = (min, max) => min + Math.random() * (max - min);

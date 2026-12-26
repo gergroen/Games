@@ -48,6 +48,35 @@ public class TankBattleGameTests : BaseE2ETest
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Missile_ShouldLaunch_WithKeyboardAndMouse(bool withMouse)
+    {
+        await StartGame();
+        await Expect(Page.Locator("#hudMissiles")).ToContainTextAsync("Missiles 1");
+        await WaitForFrame("frame.enemies.some(e => Math.hypot(e.x - frame.player.x, e.y - frame.player.y) < 700)");
+
+        if (withMouse)
+        {
+            // Also while the other button keeps firing
+            await Page.Mouse.MoveAsync(1000, 360);
+            await Page.Mouse.DownAsync();
+            await Page.Mouse.DownAsync(new() { Button = MouseButton.Right });
+            await Page.Mouse.UpAsync(new() { Button = MouseButton.Right });
+            await WaitForFrame("frame.shots.some(s => s.missile)");
+            await WaitForFrame("frame.shots.some(s => s.team === 'Player' && !s.missile)");
+            await Page.Mouse.UpAsync();
+        }
+        else
+        {
+            await Page.Keyboard.PressAsync("KeyE");
+            await WaitForFrame("frame.shots.some(s => s.missile)");
+        }
+
+        await Expect(Page.Locator("#hudMissiles")).ToHaveCountAsync(0);
+    }
+
+    [TestMethod]
     public async Task Pause_ShouldFreezeTheGame()
     {
         await StartGame();
@@ -161,6 +190,39 @@ public class TouchTests : BaseE2ETest
     }
 
     [TestMethod]
+    public async Task MissileButton_ShouldWork_WhileDriving()
+    {
+        await StartGame();
+        var button = Page.Locator(".missile-button");
+        await Expect(button).ToBeVisibleAsync();
+        await HoldStick("move", 0.5, 0, pointerId: 11);
+        await WaitForFrame("frame.enemies.some(e => Math.hypot(e.x - frame.player.x, e.y - frame.player.y) < 700)");
+
+        await button.DispatchEventAsync("pointerdown", new { pointerId = 12, pointerType = "touch", bubbles = true });
+
+        await WaitForFrame("frame.shots.some(s => s.missile)");
+        await Expect(button).ToBeHiddenAsync();
+    }
+
+    [TestMethod]
+    [DataRow(390, 844)]
+    [DataRow(740, 360)]
+    public async Task MissileButton_ShouldNotCoverOtherControls(int width, int height)
+    {
+        await StartGame();
+        await Page.SetViewportSizeAsync(width, height);
+
+        var button = (await Page.Locator(".missile-button").BoundingBoxAsync())!;
+        foreach (var other in new[] { "[data-stick=aim]", "[data-stick=move]", "#radarCanvas", ".hud-buttons", ".hud-player" })
+        {
+            var box = (await Page.Locator(other).BoundingBoxAsync())!;
+            bool apart = button.X >= box.X + box.Width || box.X >= button.X + button.Width || button.Y >= box.Y + box.Height || box.Y >= button.Y + button.Height;
+            Assert.IsTrue(apart, $"The missile button covers {other}");
+        }
+        Assert.IsTrue(button.X >= 0 && button.X + button.Width <= width && button.Y + button.Height <= height);
+    }
+
+    [TestMethod]
     public async Task Canvas_ShouldBeSharp_AndHudShouldFit()
     {
         await StartGame();
@@ -174,7 +236,7 @@ public class TouchTests : BaseE2ETest
     }
 
     // Real touches cannot be held with two fingers in Playwright, so send the pointer events ourselves
-    private Task HoldStick(string name, int x, int y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """
+    private Task HoldStick(string name, double x, double y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """
         (element, { x, y, pointerId }) => {
             element.setPointerCapture = () => { };
             const r = element.getBoundingClientRect();
