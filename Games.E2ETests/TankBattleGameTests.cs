@@ -77,6 +77,73 @@ public class TankBattleGameTests : BaseE2ETest
     }
 
     [TestMethod]
+    public async Task Upgrade_ShouldBeChosen_AfterAWave()
+    {
+        await StartAsVeteran();
+        await Page.Mouse.MoveAsync(640, 200);
+        await Page.Mouse.DownAsync();
+        await WinWave((x, y) => Page.Mouse.MoveAsync((float)(640 + x * 200), (float)(360 + y * 200)));
+        await Page.Mouse.UpAsync();
+
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Wave 1 cleared");
+        var second = Page.Locator(".upgrade").Nth(1);
+        string name = await second.Locator("b").InnerTextAsync();
+        await Page.Keyboard.PressAsync("ArrowRight");
+        await Page.Keyboard.PressAsync("ArrowRight");
+        await Expect(second).ToBeFocusedAsync();
+        await Page.Keyboard.PressAsync("Digit2");
+
+        await WaitForPhase("Playing");
+        await Expect(Page.Locator("#hudWave")).ToContainTextAsync("Wave 2");
+        await Page.Keyboard.PressAsync("KeyP");
+        await Expect(Page.Locator(".owned")).ToHaveTextAsync(name);
+    }
+
+    [TestMethod]
+    public async Task World_ShouldChangeTheBattlefield_AndBeRemembered()
+    {
+        await OpenGame();
+        var night = Page.GetByRole(AriaRole.Button, new() { Name = "Night" });
+        double grass = await Brightness();
+
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Snow" }).ClickAsync();
+        await WaitForBrightness(b => b > grass + 60);
+        await Page.Keyboard.PressAsync("ArrowRight");
+        await Expect(night).ToHaveAttributeAsync("aria-pressed", "true");
+        await WaitForBrightness(b => b < grass - 25);
+
+        await Page.ReloadAsync();
+        await Expect(night).ToHaveAttributeAsync("aria-pressed", "true", new() { Timeout = 45_000 });
+        await Expect(StartButton).ToBeEnabledAsync();
+        await StartButton.ClickAsync();
+        await WaitForPhase("Playing");
+        await WaitForBrightness(b => b < grass - 25);
+    }
+
+    /// <summary>The average brightness of the left side of the battlefield, from 0 to 255.</summary>
+    private Task<double> Brightness() => Page.EvaluateAsync<double>("""
+        () => new Promise(resolve => requestAnimationFrame(() => {
+            const canvas = document.getElementById('tankCanvas');
+            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width / 5, canvas.height);
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 4) sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+            resolve(sum / (data.length / 4));
+        }))
+        """);
+
+    private async Task WaitForBrightness(Func<double, bool> condition)
+    {
+        double brightness = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            brightness = await Brightness();
+            if (condition(brightness)) return;
+            await Page.WaitForTimeoutAsync(50);
+        }
+        Assert.Fail($"The brightness stays {brightness:F0}");
+    }
+
+    [TestMethod]
     public async Task Pause_ShouldFreezeTheGame()
     {
         await StartGame();
@@ -207,6 +274,40 @@ public class TouchTests : BaseE2ETest
     [TestMethod]
     [DataRow(390, 844)]
     [DataRow(740, 360)]
+    public async Task StartPanel_ShouldFitOnAPhone(int width, int height)
+    {
+        await Page.AddInitScriptAsync("""localStorage.setItem('tanks.progress', '{"Xp":160,"HighScore":1234,"BestWave":5}')""");
+        await Page.SetViewportSizeAsync(width, height);
+        await OpenGame();
+
+        var panel = (await Page.Locator(".panel").BoundingBoxAsync())!;
+        Assert.IsTrue(panel.Y >= 0 && panel.Y + panel.Height <= height && panel.X >= 0 && panel.X + panel.Width <= width, $"{panel.Y} + {panel.Height}");
+    }
+
+    [TestMethod]
+    public async Task UpgradeCards_ShouldFit_AndWorkWithATap()
+    {
+        await StartAsVeteran();
+        await WinWave((x, y) => HoldStick("aim", x, y, pointerId: 21));
+
+        foreach (var (width, height) in new[] { (390, 844), (740, 360) })
+        {
+            await Page.SetViewportSizeAsync(width, height);
+            foreach (var card in await Page.Locator(".upgrade").AllAsync())
+            {
+                await card.ScrollIntoViewIfNeededAsync();
+                var box = (await card.BoundingBoxAsync())!;
+                Assert.IsTrue(box.X >= 0 && box.X + box.Width <= width && box.Y >= -1 && box.Y + box.Height <= height + 1, $"A card does not fit on {width}x{height}");
+            }
+        }
+
+        await Page.Locator(".upgrade").Last.TapAsync();
+        await WaitForPhase("Playing");
+    }
+
+    [TestMethod]
+    [DataRow(390, 844)]
+    [DataRow(740, 360)]
     public async Task MissileButton_ShouldNotCoverOtherControls(int width, int height)
     {
         await StartGame();
@@ -240,10 +341,13 @@ public class TouchTests : BaseE2ETest
         (element, { x, y, pointerId }) => {
             element.setPointerCapture = () => { };
             const r = element.getBoundingClientRect();
-            element.dispatchEvent(new PointerEvent('pointerdown', {
-                pointerId, pointerType: 'touch', bubbles: true, cancelable: true,
-                clientX: r.x + r.width / 2 + x * r.width / 2, clientY: r.y + r.height / 2 + y * r.height / 2
-            }));
+            // The first event puts a finger on the stick; after that only a move has an effect
+            for (const type of ['pointerdown', 'pointermove']) {
+                element.dispatchEvent(new PointerEvent(type, {
+                    pointerId, pointerType: 'touch', bubbles: true, cancelable: true,
+                    clientX: r.x + r.width / 2 + x * r.width / 2, clientY: r.y + r.height / 2 + y * r.height / 2
+                }));
+            }
         }
         """, new { x, y, pointerId });
 }

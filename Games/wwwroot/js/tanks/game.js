@@ -59,13 +59,32 @@ function createSession(dotNetRef, container) {
   }, { signal });
 
   function runAction(action) {
+    const phase = lastFrame?.phase;
     if (action === 'mute') dotNetRef.invokeMethod('ToggleMute');
     else if (action === 'fullscreen') toggleFullscreen();
+    else if (phase === 'Upgrading') runUpgradeAction(action);
     else if (action === 'pause') dotNetRef.invokeMethod('TogglePause');
-    else if (lastFrame?.phase === 'Playing') {
-      if (action === 'start-or-pause') dotNetRef.invokeMethod('Pause');
-    } else dotNetRef.invokeMethod('StartOrResume');
+    else if (action.startsWith('start')) {
+      if (phase !== 'Playing') dotNetRef.invokeMethod('StartOrResume');
+      else if (action === 'start-or-pause') dotNetRef.invokeMethod('Pause');
+    } else if (phase === 'Ready' && !action.startsWith('choose')) {
+      const worlds = [...container.querySelectorAll('.world')];
+      neighbour(worlds, worlds.findIndex(w => w.getAttribute('aria-pressed') === 'true'), action)?.click();
+    }
   }
+
+  /** The keyboard and the gamepad move the focus between the cards and choose the one that has it. */
+  function runUpgradeAction(action) {
+    const cards = [...container.querySelectorAll('.upgrade:enabled')];
+    if (cards.length === 0) return;
+    const focused = cards.indexOf(document.activeElement);
+    if (action.startsWith('choose-')) cards[Number(action.at(-1)) - 1]?.click();
+    else if (focused < 0) cards[0].focus();
+    else if (action === 'start') cards[focused].click();
+    else if (action === 'next' || action === 'previous') neighbour(cards, focused, action).focus();
+  }
+
+  const neighbour = (items, index, action) => items[(index + (action === 'next' ? 1 : -1) + items.length) % items.length];
 
   function step(time) {
     const dt = lastTime === null ? 0 : (time - lastTime) / 1000;

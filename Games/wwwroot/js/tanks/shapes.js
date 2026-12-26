@@ -1,0 +1,208 @@
+// The shapes of tanks, missiles, mines and the drone. They are drawn around the origin and point to the right.
+
+const TANK_COLORS = {
+  Player: { hull: '#4f9d3a', turret: '#6cc04f' },
+  Aggressive: { hull: '#b5382f', turret: '#dd5a4c' },
+  Shy: { hull: '#a8862a', turret: '#d0ab42' },
+  Circler: { hull: '#7a45a8', turret: '#9d68cc' },
+  Sniper: { hull: '#2f6fa8', turret: '#4f95d2' },
+  Wanderer: { hull: '#a85a28', turret: '#d07c42' },
+  Flanker: { hull: '#a8327a', turret: '#d0559f' },
+  Kamikaze: { hull: '#3a3b36' },
+  MineLayer: { hull: '#5b6470' },
+  Heavy: { hull: '#59636d', turret: '#7f8b96' },
+  Boss: { hull: '#4a1414', turret: '#8c1d1d' }
+};
+
+/** Draws a tank with the size of a normal one; the caller scales it to the real size. */
+export function drawTankShape(ctx, tank, time) {
+  const colors = TANK_COLORS[tank.kind];
+  ctx.save();
+  ctx.rotate(tank.angle);
+  drawHull(ctx, tank, colors);
+  if (tank.kind === 'Kamikaze') drawExplosives(ctx, time);
+  else if (tank.kind === 'MineLayer') drawMineRack(ctx);
+  else if (tank.kind === 'Heavy') drawArmor(ctx, time);
+  else if (tank.kind === 'Boss') drawBossTrim(ctx);
+  ctx.restore();
+
+  if (!colors.turret) return;
+  ctx.save();
+  ctx.rotate(tank.barrelAngle);
+  drawTurret(ctx, colors, tank.kind);
+  ctx.restore();
+}
+
+function drawHull(ctx, tank, colors) {
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  roundedRect(ctx, -17, -13, 40, 33, 5);
+
+  // Tracks, with links that move along while driving
+  ctx.fillStyle = '#23241f';
+  roundedRect(ctx, -20, -17, 40, 9, 3);
+  roundedRect(ctx, -20, 8, 40, 9, 3);
+  ctx.strokeStyle = '#4a4b42';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  const offset = ((tank.x * Math.cos(tank.angle) + tank.y * Math.sin(tank.angle)) % 6 + 6) % 6;
+  for (let x = 18 - offset; x > -19; x -= 6) {
+    ctx.moveTo(x, -16); ctx.lineTo(x, -9);
+    ctx.moveTo(x, 9); ctx.lineTo(x, 16);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = colors.hull;
+  roundedRect(ctx, -18, -11, 36, 22, 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(-16, -10, 32, 4);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(-16, -5, 5, 10); // engine grille shows which side is the back
+}
+
+function drawTurret(ctx, colors, kind) {
+  ctx.fillStyle = '#2b2c27';
+  if (kind === 'Boss') {
+    for (const y of [-6.5, 2.5]) {
+      ctx.fillRect(4, y, 21, 4);
+      ctx.fillRect(22, y - 1, 5, 6);
+    }
+  } else {
+    const thickness = kind === 'Heavy' ? 9 : 7;
+    ctx.fillRect(4, -thickness / 2, 23, thickness);
+    ctx.fillRect(23, -thickness / 2 - 1.5, 6, thickness + 3);
+  }
+  ctx.fillStyle = colors.turret;
+  circle(ctx, 0, 0, kind === 'Boss' ? 11 : 10);
+  ctx.strokeStyle = kind === 'Boss' ? '#e0b040' : 'rgba(0,0,0,0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  if (kind === 'Boss') {
+    ctx.fillStyle = '#e0b040';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const angle = i * Math.PI / 5, radius = i % 2 ? 2.6 : 6.5;
+      ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    }
+    ctx.fill();
+  }
+}
+
+/** Red barrels and a light that blinks: this one wants to come close. */
+function drawExplosives(ctx, time) {
+  for (const y of [-9, -3, 3]) {
+    ctx.fillStyle = '#d8332a';
+    roundedRect(ctx, -10, y, 17, 5.4, 2);
+    ctx.fillStyle = '#f4d03f';
+    ctx.fillRect(-4, y, 4, 5.4);
+  }
+  ctx.fillStyle = Math.sin(time * 16) > 0 ? '#ffefe0' : '#ff3b2e';
+  circle(ctx, 12.5, 0, 3.6);
+}
+
+function drawMineRack(ctx) {
+  ctx.fillStyle = '#e8c531';
+  ctx.fillRect(-18, -11, 5, 22);
+  ctx.fillStyle = '#23241f';
+  for (const y of [-11, -3, 5]) ctx.fillRect(-18, y, 5, 4);
+  for (const [x, y] of [[-5, -5], [-5, 5], [6, -5], [6, 5]]) {
+    ctx.fillStyle = '#23241f';
+    circle(ctx, x, y, 4.4);
+    ctx.fillStyle = '#ff5b50';
+    circle(ctx, x, y, 1.5);
+  }
+}
+
+/** Thick plates in front and on the sides; the engine at the back glows, because that is the weak spot. */
+function drawArmor(ctx, time) {
+  ctx.fillStyle = '#c4ced6';
+  roundedRect(ctx, 14, -17, 8, 34, 3);
+  roundedRect(ctx, -12, -20, 32, 5, 2);
+  roundedRect(ctx, -12, 15, 32, 5, 2);
+  ctx.fillStyle = `rgba(255,${Math.round(120 + Math.sin(time * 6) * 40)},40,1)`;
+  roundedRect(ctx, -21, -8, 7, 16, 2);
+}
+
+function drawBossTrim(ctx) {
+  ctx.fillStyle = '#1d1d1b';
+  roundedRect(ctx, -15, -20, 32, 5, 2);
+  roundedRect(ctx, -15, 15, 32, 5, 2);
+  ctx.fillStyle = '#e0b040';
+  for (const y of [-9, -3, 3, 9]) triangle(ctx, 17, y - 3, 23, y, 17, y + 3);
+}
+
+/** An anti-tank missile; the flame is left out without a length. */
+export function drawMissileShape(ctx, flame = 0, body = '#eceade') {
+  if (flame > 0) {
+    ctx.fillStyle = '#ffb13d';
+    triangle(ctx, -11, -3, -11 - flame, 0, -11, 3);
+  }
+  ctx.fillStyle = '#3a3b36';
+  triangle(ctx, -11, -8, -3, 0, -11, 8);
+  ctx.fillStyle = body;
+  ctx.fillRect(-11, -3.5, 18, 7);
+  ctx.fillStyle = '#e5484d';
+  triangle(ctx, 7, -3.5, 14, 0, 7, 3.5);
+}
+
+export function drawMineShape(ctx, isLit) {
+  ctx.strokeStyle = '#1b1c19';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const x = Math.cos(i * Math.PI / 4) * 13, y = Math.sin(i * Math.PI / 4) * 13;
+    ctx.moveTo(-x, -y);
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#33352f';
+  circle(ctx, 0, 0, 9.5);
+  ctx.strokeStyle = '#6a6d61';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = isLit ? '#ff3b2e' : '#6e1c17';
+  circle(ctx, 0, 0, 3.8);
+}
+
+export function drawDroneShape(ctx, rotorAngle) {
+  const rotors = [[10, 10], [10, -10], [-10, 10], [-10, -10]];
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#2b2c27';
+  ctx.beginPath();
+  for (const [x, y] of rotors) { ctx.moveTo(0, 0); ctx.lineTo(x, y); }
+  ctx.stroke();
+  ctx.fillStyle = '#2b2c27';
+  ctx.fillRect(4, -1.5, 13, 3);
+  ctx.fillStyle = '#d9f7d0';
+  roundedRect(ctx, -7, -5, 14, 10, 4);
+  for (const [x, y] of rotors) {
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    circle(ctx, x, y, 7);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    const dx = Math.cos(rotorAngle + x) * 6.5, dy = Math.sin(rotorAngle + x) * 6.5;
+    ctx.beginPath();
+    ctx.moveTo(x - dx, y - dy);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+  }
+}
+
+export function circle(ctx, x, y, radius) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function roundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, radius);
+  ctx.fill();
+}
+
+function triangle(ctx, x1, y1, x2, y2, x3, y3) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.lineTo(x3, y3);
+  ctx.fill();
+}

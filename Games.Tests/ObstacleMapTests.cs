@@ -24,7 +24,7 @@ public class ObstacleMapTests
                     var (a, b) = (map.Obstacles[i], map.Obstacles[j]);
                     double gapX = Math.Max(a.X, b.X) - Math.Min(a.X + a.Width, b.X + b.Width);
                     double gapY = Math.Max(a.Y, b.Y) - Math.Min(a.Y + a.Height, b.Y + b.Height);
-                    Assert.IsGreaterThan(4 * BattlefieldService.TankRadius, Math.Max(gapX, gapY), $"Too narrow on map {seed}");
+                    Assert.IsGreaterThan(4 * Tank.DefaultRadius, Math.Max(gapX, gapY), $"Too narrow on map {seed}");
                 }
             }
         }
@@ -49,7 +49,7 @@ public class ObstacleMapTests
     {
         var tank = new PlayerTank { X = x, Y = y };
 
-        OneWall.Move(tank, 0, 0, 18);
+        OneWall.Move(tank, 0, 0);
 
         Assert.IsTrue(OneWall.IsFree(tank.X, tank.Y, 17.99), $"Ended at {tank.X}, {tank.Y}");
     }
@@ -59,7 +59,7 @@ public class ObstacleMapTests
     {
         var tank = new PlayerTank { X = 30, Y = 30 };
 
-        OneWall.Move(tank, -500, -500, 18);
+        OneWall.Move(tank, -500, -500);
 
         Assert.AreEqual((18.0, 18.0), (tank.X, tank.Y));
     }

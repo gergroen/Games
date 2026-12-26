@@ -10,6 +10,7 @@ const MOVE_KEYS = {
   KeyD: [1, 0], ArrowRight: [1, 0]
 };
 const ACTION_KEYS = { Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyF: 'fullscreen' };
+const CHOICE_KEY = /^(Digit|Numpad)[1-3]$/;
 const PAD = { A: 0, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
 /**
@@ -24,6 +25,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   const actions = [];
   let missilePressed = false;
   let padButtons = [];
+  let padDirection = null;
 
   const isButton = target => target instanceof Element && target.closest('button, a') !== null;
 
@@ -37,7 +39,10 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     } else if (e.code === 'KeyE') {
       if (!e.repeat) missilePressed = true;
       e.preventDefault();
+    } else if (CHOICE_KEY.test(e.code)) {
+      if (!e.repeat) actions.push(`choose-${e.code.at(-1)}`);
     } else if (e.code in MOVE_KEYS || e.code === 'Space') {
+      if (e.code in MOVE_KEYS && !e.repeat) actions.push(menuAction(...MOVE_KEYS[e.code]));
       keys.add(e.code);
       e.preventDefault();
     }
@@ -92,7 +97,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   function readGamepad() {
     const none = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, fire: false, missile: false };
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected);
-    if (!pad) { padButtons = []; return none; }
+    if (!pad) { padButtons = []; padDirection = null; return none; }
 
     const pressed = pad.buttons.map(b => b.pressed);
     const justPressed = i => pressed[i] && !padButtons[i];
@@ -106,8 +111,13 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
       (pressed[PAD.RIGHT] ? 1 : 0) - (pressed[PAD.LEFT] ? 1 : 0),
       (pressed[PAD.DOWN] ? 1 : 0) - (pressed[PAD.UP] ? 1 : 0));
     const stick = deadZone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
+    const move = isZero(stick) ? dpad : stick;
+    const direction = Math.hypot(move.x, move.y) > 0.6 ? menuAction(move.x, move.y) : null;
+    if (direction && direction !== padDirection) actions.push(direction);
+    padDirection = direction;
+
     return {
-      move: isZero(stick) ? dpad : stick,
+      move,
       aim: deadZone(pad.axes[2] ?? 0, pad.axes[3] ?? 0),
       fire: [PAD.A, PAD.LT, PAD.RT].some(i => pressed[i]),
       missile
@@ -140,7 +150,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
         missile
       };
     },
-    /** Returns the one-off actions (start, pause, mute, ...) since the previous call. */
+    /** Returns the one-off actions (start, pause, next, choose-1, ...) since the previous call. */
     takeActions: () => actions.splice(0),
     release
   };
@@ -181,6 +191,9 @@ function createStick(element, signal) {
   element.addEventListener('pointercancel', end, { signal });
   return stick;
 }
+
+/** In a menu the same keys and sticks go to the next or the previous choice. */
+const menuAction = (x, y) => (x + y > 0 ? 'next' : 'previous');
 
 const isZero = v => v.x === 0 && v.y === 0;
 

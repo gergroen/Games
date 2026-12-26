@@ -2,13 +2,17 @@ using Games.Models.Tanks;
 
 namespace Games.Services;
 
+/// <summary>What an enemy does besides driving and aiming.</summary>
+public enum EnemyAction { None, Fire, LayMine, Detonate, MissileSalvo, ShellRing, CallReinforcements }
+
 /// <summary>Decides how an enemy tank drives, aims and shoots.</summary>
 public static class EnemyAi
 {
     private const double LookAhead = 60;
-    private const double BarrelTurnSpeed = 3.2; // radians per second, so moving sideways helps the player
     private const double AimTolerance = 0.12;
     private const double SteerInterval = 0.1; // looking for a free direction is expensive on a phone
+    private const double DetonationDistance = 46;
+    private const double MineInterval = 2.6;
 
     /// <summary>
     /// The distance from which a tank opens fire. All of these are smaller than half the visible
@@ -16,15 +20,15 @@ public static class EnemyAi
     /// </summary>
     public static double EngagementRange(EnemyBehavior behavior) => behavior switch
     {
-        EnemyBehavior.Sniper => 330,
+        EnemyBehavior.Sniper or EnemyBehavior.Boss => 330,
         EnemyBehavior.Shy => 300,
         EnemyBehavior.Aggressive => 250,
         EnemyBehavior.Flanker => 250,
         _ => 230
     };
 
-    /// <summary>Updates the enemy and returns true when it fires.</summary>
-    public static bool Update(EnemyTank enemy, PlayerTank player, ObstacleMap map, Random random, double dt)
+    /// <summary>Updates the enemy and returns what it does.</summary>
+    public static EnemyAction Update(EnemyTank enemy, PlayerTank player, ObstacleMap map, Random random, double dt)
     {
         double dx = player.X - enemy.X, dy = player.Y - enemy.Y;
         double distance = Math.Sqrt(dx * dx + dy * dy);
@@ -42,19 +46,31 @@ public static class EnemyAi
         Drive(enemy, moveX, moveY, map, dt);
 
         double barrelTarget = seesPlayer ? toPlayer : enemy.Angle;
-        enemy.BarrelAngle = RotateTowards(enemy.BarrelAngle, barrelTarget, BarrelTurnSpeed * dt);
+        enemy.BarrelAngle = RotateTowards(enemy.BarrelAngle, barrelTarget, enemy.Type.BarrelTurnSpeed * dt);
+
+        bool inRange = seesPlayer && distance <= EngagementRange(enemy.Behavior);
+        bool canHit = inRange && Math.Abs(AngleDifference(enemy.BarrelAngle, toPlayer)) < AimTolerance;
+        switch (enemy.Behavior)
+        {
+            case EnemyBehavior.Kamikaze:
+                return distance < DetonationDistance ? EnemyAction.Detonate : EnemyAction.None;
+            case EnemyBehavior.MineLayer:
+                enemy.AttackTimer -= dt;
+                if (enemy.AttackTimer > 0 || !seesPlayer || distance > 400) return EnemyAction.None;
+                enemy.AttackTimer = MineInterval;
+                return EnemyAction.LayMine;
+            case EnemyBehavior.Boss:
+                return BossAi.Update(enemy, inRange, canHit, dt);
+        }
 
         enemy.FireTimer -= dt;
-        bool canHit = seesPlayer
-            && distance <= EngagementRange(enemy.Behavior)
-            && Math.Abs(AngleDifference(enemy.BarrelAngle, toPlayer)) < AimTolerance;
-        if (enemy.FireTimer > 0 || !canHit) return false;
+        if (enemy.FireTimer > 0 || !canHit) return EnemyAction.None;
 
         double interval = enemy.Behavior == EnemyBehavior.Sniper
             ? 1.4 + random.NextDouble() * 0.9
             : 0.9 + random.NextDouble() * 0.7;
-        enemy.FireTimer = interval * enemy.FireIntervalFactor;
-        return true;
+        enemy.FireTimer = interval * enemy.FireIntervalFactor * enemy.Type.FireIntervalFactor;
+        return EnemyAction.Fire;
     }
 
     private static (double X, double Y) ChooseMove(EnemyTank enemy, double distance, double toPlayer)
@@ -70,8 +86,15 @@ public static class EnemyAi
             case EnemyBehavior.Shy:
                 if (distance > 280) return forward;
                 return distance < 200 ? back : Scale(sideways, 0.6);
+            case EnemyBehavior.Kamikaze:
+                return forward;
+            case EnemyBehavior.Heavy:
+                return distance > 170 ? forward : (0, 0);
+            case EnemyBehavior.Boss:
+                return distance > 210 ? forward : Scale(sideways, 0.6);
             case EnemyBehavior.Circler:
-                double pull = Math.Clamp((distance - 180) / 60, -1, 1);
+            case EnemyBehavior.MineLayer:
+                double pull = Math.Clamp((distance - (enemy.Behavior == EnemyBehavior.Circler ? 180 : 220)) / 60, -1, 1);
                 return (sideways.X + forward.X * pull, sideways.Y + forward.Y * pull);
             case EnemyBehavior.Sniper:
                 if (distance > 310) return forward;
@@ -89,9 +112,13 @@ public static class EnemyAi
     private static void Drive(EnemyTank enemy, double moveX, double moveY, ObstacleMap map, double dt)
     {
         double magnitude = Math.Sqrt(moveX * moveX + moveY * moveY);
+        var type = enemy.Type;
         if (magnitude < 0.01)
         {
+            map.Drive(enemy, 0, 0, dt);
             enemy.StuckTime = 0;
+            // Keeps its strong side towards the player
+            if (type.IsSluggish) enemy.Angle = RotateTowards(enemy.Angle, enemy.BarrelAngle, type.TurnSpeed * dt);
             return;
         }
 
@@ -102,14 +129,20 @@ public static class EnemyAi
             enemy.Heading = FindClearHeading(enemy, Math.Atan2(moveY, moveX), map);
         }
 
-        double step = enemy.EffectiveSpeed * Math.Min(1, magnitude) * dt;
+        double speed = enemy.EffectiveSpeed * Math.Min(1, magnitude);
         double startX = enemy.X, startY = enemy.Y;
 
         if (enemy.Heading is double angle)
         {
-            map.Move(enemy, Math.Cos(angle) * step, Math.Sin(angle) * step, BattlefieldService.TankRadius);
-            enemy.Angle = RotateTowards(enemy.Angle, angle, 7 * dt);
+            enemy.Angle = RotateTowards(enemy.Angle, angle, type.TurnSpeed * dt);
+            if (type.IsSluggish) speed *= Math.Max(0, Math.Cos(AngleDifference(enemy.Angle, angle)));
+            map.Drive(enemy, Math.Cos(angle) * speed, Math.Sin(angle) * speed, dt);
         }
+        else
+        {
+            map.Drive(enemy, 0, 0, dt);
+        }
+        double step = speed * dt;
 
         double moved = Math.Sqrt(Math.Pow(enemy.X - startX, 2) + Math.Pow(enemy.Y - startY, 2));
         enemy.StuckTime = moved < step * 0.25 ? enemy.StuckTime + dt : 0;
@@ -143,7 +176,7 @@ public static class EnemyAi
         var (x, y) = Direction(angle);
         for (double distance = LookAhead / 3; distance <= LookAhead; distance += LookAhead / 3)
         {
-            if (!map.IsFree(enemy.X + x * distance, enemy.Y + y * distance, BattlefieldService.TankRadius)) return false;
+            if (!map.IsFree(enemy.X + x * distance, enemy.Y + y * distance, enemy.Radius)) return false;
         }
         return true;
     }

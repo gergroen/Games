@@ -1,10 +1,11 @@
 using System.Text.Json;
+using Games.Models.Tanks;
 using Microsoft.JSInterop;
 
 namespace Games.Services;
 
 /// <summary>What the browser remembers between visits.</summary>
-public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false);
+public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false, World World = World.Grassland);
 
 /// <summary>Keeps the player's progress in the browser's local storage.</summary>
 public class PlayerProgressStore(IJSRuntime js)
@@ -46,7 +47,8 @@ public class PlayerProgressStore(IJSRuntime js)
             {
                 Xp = Math.Clamp(stored.Xp, 0, 1_000_000),
                 HighScore = Math.Max(0, stored.HighScore),
-                BestWave = Math.Max(0, stored.BestWave)
+                BestWave = Math.Max(0, stored.BestWave),
+                World = Enum.IsDefined(stored.World) ? stored.World : World.Grassland
             };
         }
         catch (JsonException)

@@ -1,0 +1,21 @@
+@using Games.Models.Tanks
+
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="@Path" /></svg>
+
+@code {
+    [Parameter, EditorRequired] public UpgradeType Type { get; set; }
+
+    private string Path => Type switch
+    {
+        UpgradeType.DoubleBarrel => "M3 8.5h12M3 15.5h12M15 6h5v5h-5zM15 13h5v5h-5z",
+        UpgradeType.Ricochet => "M3 5l7 13 8-12M12.5 7.5L18 6l1 5.5M3 21h18",
+        UpgradeType.HeavyShells => "M3 8h10c4.5 0 8 4 8 4s-3.5 4-8 4H3zM7.5 8v8",
+        UpgradeType.FastLoader => "M4 6l7 6-7 6zM13 6l7 6-7 6z",
+        UpgradeType.Armor => "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+        UpgradeType.Hull => "M9 4h6v5h5v6h-5v5H9v-5H4V9h5z",
+        UpgradeType.Engine => "M4 18a9 9 0 1 1 16 0M12 16l4.5-6M4 18h16",
+        UpgradeType.DroneBattery => "M3 7h15v10H3zM21 10.5v3M7 10v4M10.5 10v4M14 10v4",
+        UpgradeType.MissileRack => "M20.5 3.5c-4-.3-7.3.8-9.9 3.4L6 11.5l6.5 6.5 4.6-4.6c2.6-2.6 3.7-5.9 3.4-9.9zM7.5 14.5L3 21l6.5-4.5",
+        _ => "M20.5 7.5a5 5 0 0 1-6.8 5.3L7.5 19a2.1 2.1 0 0 1-3-3l6.2-6.2A5 5 0 0 1 16 3l-2.5 3.5 4 4z" // a wrench
+    };
+}

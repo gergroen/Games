@@ -11,8 +11,8 @@ namespace Games.Pages;
 /// </summary>
 public partial class Tanks : ComponentBase, IAsyncDisposable
 {
-    /// <summary>Prevents that a shot fired at the last moment immediately starts a new game.</summary>
-    private const int RestartDelayMs = 500;
+    /// <summary>Prevents that a shot fired at the last moment starts a new game or chooses an upgrade.</summary>
+    private const int ButtonDelayMs = 500;
 
     [Inject] public IJSRuntime JS { get; set; } = default!;
     [Inject] public BattlefieldService Battlefield { get; set; } = default!;
@@ -26,11 +26,13 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private bool _canUseFullscreen;
     private bool _isNewBest;
     private long _gameOverAt;
+    private long _offeredAt;
 
     /// <summary>What the HUD shows. The page is only rendered again when one of these values changes.</summary>
     private readonly record struct Hud(
         GamePhase Phase, int Hp, int MaxHp, int Level, int XpPercent, int Wave, int Enemies, int Score,
-        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int DroneTime, int Missiles, string Banner, bool CanRestart);
+        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int DroneTime, int Missiles, int BossPercent,
+        string Banner, string BannerHint, bool CanRestart, bool CanChoose);
 
     private sealed record BrowserFeatures(bool Fullscreen);
 
@@ -42,6 +44,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
         _progress = await ProgressStore.LoadAsync();
         Battlefield.LoadXp(_progress.Xp);
+        Battlefield.SelectWorld(_progress.World);
         _hud = CreateHud();
 
         _selfRef = DotNetObjectReference.Create(this);
@@ -61,12 +64,14 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         var frame = Battlefield.TakeFrame();
 
         if (frame.Events.Any(e => e.Type is GameEventType.WaveCleared or GameEventType.GameOver)) SaveProgress();
+        if (frame.Phase == GamePhase.Upgrading && _offeredAt == 0) _offeredAt = Environment.TickCount64;
         RefreshHud();
         return frame;
     }
 
     [JSInvokable]
-    public MapState GetMap() => new(Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.Obstacles);
+    public MapState GetMap() => new(
+        Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.World, Battlefield.Map.Obstacles, Battlefield.Map.SandPits);
 
     [JSInvokable]
     public void Pause()
@@ -118,6 +123,22 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         FocusGame();
     }
 
+    private void ChooseUpgrade(int index)
+    {
+        if (!CanChoose) return;
+        Battlefield.ChooseUpgrade(index);
+        _offeredAt = 0;
+        if (Battlefield.Phase == GamePhase.Playing) FocusGame();
+        else RefreshHud(); // after a boss there is a second choice
+    }
+
+    private void SelectWorld(World world)
+    {
+        Battlefield.SelectWorld(world);
+        _progress = _progress with { World = world };
+        SaveProgress();
+    }
+
     private async Task ToggleFullscreen()
     {
         if (_module is not null) await _module.InvokeVoidAsync("toggleFullscreen");
@@ -132,7 +153,16 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     // --- State ---
 
     private bool CanRestart => Battlefield.Phase == GamePhase.GameOver
-        && _gameOverAt > 0 && Environment.TickCount64 - _gameOverAt > RestartDelayMs;
+        && _gameOverAt > 0 && Environment.TickCount64 - _gameOverAt > ButtonDelayMs;
+
+    private bool CanChoose => Battlefield.Phase == GamePhase.Upgrading
+        && _offeredAt > 0 && Environment.TickCount64 - _offeredAt > ButtonDelayMs;
+
+    /// <summary>The upgrades of this game, for example "Ricochet · Thicker armor ×2".</summary>
+    private string OwnedUpgrades => string.Join(" · ", Upgrade.All
+        .Select(u => (u.Name, Level: Battlefield.Player.UpgradeLevel(u.Type)))
+        .Where(u => u.Level > 0)
+        .Select(u => u.Level == 1 ? u.Name : $"{u.Name}\u00A0×{u.Level}"));
 
     private void SaveProgress()
     {
@@ -161,13 +191,15 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         var player = Battlefield.Player;
         int levelStart = PlayerProgression.XpForLevel(player.Level);
         int levelEnd = PlayerProgression.XpForLevel(player.Level + 1);
+        var boss = Battlefield.Enemies.Find(e => e.Behavior == EnemyBehavior.Boss);
         return new Hud(
             Battlefield.Phase, player.Hp, player.MaxHp, player.Level,
             (player.Xp - levelStart) * 100 / (levelEnd - levelStart),
             Battlefield.Wave, Battlefield.Enemies.Count, Battlefield.Score,
             (int)Math.Ceiling(player.ShieldTime), (int)Math.Ceiling(player.FirePowerTime), (int)Math.Ceiling(player.SpeedBoostTime),
             (int)Math.Ceiling(Battlefield.Drone?.RemainingTime ?? 0), player.Missiles,
-            Battlefield.Banner, CanRestart);
+            boss is null ? 0 : Math.Max(1, boss.Hp * 100 / boss.MaxHp),
+            Battlefield.Banner, Battlefield.BannerHint, CanRestart, CanChoose);
     }
 
     public async ValueTask DisposeAsync()

@@ -2,9 +2,13 @@ using Games.Models.Tanks;
 
 namespace Games.Services;
 
-/// <summary>The walls on the battlefield, with the collision and line-of-sight checks that go with them.</summary>
-public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles)
+/// <summary>The walls and the ground of the battlefield, and how tanks move on it.</summary>
+public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles, World world = World.Grassland, IReadOnlyList<SandPit>? sandPits = null)
 {
+    public const double SandSpeedFactor = 0.55;
+    private const double SnowGrip = 2.2; // per second: how quickly a tank gets the speed its driver wants
+    private const int SandPitCount = 16;
+
     private const int TargetCount = 26;
     private const double EdgeMargin = 130;
     private const double MinGap = 110; // wide enough for tanks to pass, so every spot stays reachable
@@ -12,11 +16,14 @@ public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles)
 
     // An array, because WebAssembly goes through it thousands of times per second
     private readonly Obstacle[] _obstacles = [.. obstacles];
+    private readonly SandPit[] _sandPits = [.. sandPits ?? []];
 
     public double Size { get; } = size;
+    public World World { get; } = world;
     public IReadOnlyList<Obstacle> Obstacles => _obstacles;
+    public IReadOnlyList<SandPit> SandPits => _sandPits;
 
-    public static ObstacleMap Generate(Random random, double size)
+    public static ObstacleMap Generate(Random random, double size, World world = World.Grassland)
     {
         var placed = new List<Obstacle>();
         double center = size / 2;
@@ -44,7 +51,57 @@ public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles)
             placed.Add(candidate);
         }
 
-        return new ObstacleMap(size, placed);
+        return new ObstacleMap(size, placed, world, world == World.Desert ? GenerateSandPits(random, size) : null);
+    }
+
+    private static List<SandPit> GenerateSandPits(Random random, double size)
+    {
+        var pits = new List<SandPit>();
+        for (int attempt = 0; attempt < 300 && pits.Count < SandPitCount; attempt++)
+        {
+            var pit = new SandPit(
+                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin)),
+                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin)),
+                Math.Round(75 + random.NextDouble() * 60));
+            bool isFree = !pits.Any(other => Distance(pit, other.X, other.Y) < pit.Radius + other.Radius + 60)
+                && Distance(pit, size / 2, size / 2) > pit.Radius + 60;
+            if (isFree) pits.Add(pit);
+        }
+        return pits;
+
+        static double Distance(SandPit pit, double x, double y) => Math.Sqrt((pit.X - x) * (pit.X - x) + (pit.Y - y) * (pit.Y - y));
+    }
+
+    public bool IsInSand(double x, double y)
+    {
+        foreach (ref readonly var pit in _sandPits.AsSpan())
+        {
+            if ((pit.X - x) * (pit.X - x) + (pit.Y - y) * (pit.Y - y) < pit.Radius * pit.Radius) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Drives a tank at the wanted velocity. Soft sand slows it down and on snow it slides.</summary>
+    public void Drive(Tank tank, double velocityX, double velocityY, double dt)
+    {
+        if (IsInSand(tank.X, tank.Y))
+        {
+            velocityX *= SandSpeedFactor;
+            velocityY *= SandSpeedFactor;
+        }
+        if (World == World.Snow)
+        {
+            double grip = 1 - Math.Exp(-SnowGrip * dt);
+            velocityX = tank.VelocityX + (velocityX - tank.VelocityX) * grip;
+            velocityY = tank.VelocityY + (velocityY - tank.VelocityY) * grip;
+        }
+
+        double startX = tank.X, startY = tank.Y;
+        Move(tank, velocityX * dt, velocityY * dt);
+
+        // Against a wall the speed is gone as well
+        tank.VelocityX = (tank.X - startX) / dt;
+        tank.VelocityY = (tank.Y - startY) / dt;
     }
 
     public bool IsFree(double x, double y, double radius)
@@ -58,8 +115,9 @@ public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles)
     }
 
     /// <summary>Moves a tank and slides it along walls and the edge of the world.</summary>
-    public void Move(Tank tank, double dx, double dy, double radius)
+    public void Move(Tank tank, double dx, double dy)
     {
+        double radius = tank.Radius;
         double x = tank.X + dx, y = tank.Y + dy;
         foreach (ref readonly var obstacle in _obstacles.AsSpan())
         {

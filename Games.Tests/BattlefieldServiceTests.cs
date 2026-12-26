@@ -24,7 +24,11 @@ public class BattlefieldServiceTests
     /// <summary>Continues until a wave has started and removes its enemies' ability to interfere.</summary>
     private static void RunUntilWave(BattlefieldService game, int wave)
     {
-        for (int i = 0; i < 60 * 20 && game.Wave < wave; i++) game.Update(FrameTime, Idle);
+        for (int i = 0; i < 60 * 20 && game.Wave < wave; i++)
+        {
+            game.Update(FrameTime, Idle);
+            game.ChooseUpgrade(0);
+        }
         Assert.AreEqual(wave, game.Wave);
     }
 
@@ -110,7 +114,7 @@ public class BattlefieldServiceTests
 
         Run(game, 3, new PlayerInput(1, 0, 0, 0, false));
 
-        Assert.AreEqual(1350 - BattlefieldService.TankRadius, game.Player.X, 0.01);
+        Assert.AreEqual(1350 - Tank.DefaultRadius, game.Player.X, 0.01);
     }
 
     [TestMethod]
@@ -207,11 +211,11 @@ public class BattlefieldServiceTests
         var game = StartGame();
         game.Player.ShieldTime = double.MaxValue;
         RunUntilWave(game, 1);
-        Assert.HasCount(BattlefieldService.EnemyCount(1), game.Enemies);
+        Assert.HasCount(Waves.EnemyCount(1), game.Enemies);
 
         foreach (var enemy in game.Enemies) enemy.FireTimer = 1000;
         Run(game, 20);
-        Assert.HasCount(BattlefieldService.EnemyCount(1), game.Enemies, "No reinforcements during a wave");
+        Assert.HasCount(Waves.EnemyCount(1), game.Enemies, "No reinforcements during a wave");
 
         game.Player.Hp = 50;
         game.Enemies.Clear();
@@ -220,7 +224,7 @@ public class BattlefieldServiceTests
         Assert.IsGreaterThan(50, game.Player.Hp, "Clearing a wave repairs the player");
 
         RunUntilWave(game, 2);
-        Assert.HasCount(BattlefieldService.EnemyCount(2), game.Enemies);
+        Assert.HasCount(Waves.EnemyCount(2), game.Enemies);
     }
 
     [TestMethod]

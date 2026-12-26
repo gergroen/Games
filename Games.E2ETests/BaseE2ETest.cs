@@ -98,5 +98,36 @@ public abstract class BaseE2ETest
         }
     }
 
+    /// <summary>Starts a game as an experienced player, who easily wins the first wave.</summary>
+    protected async Task StartAsVeteran()
+    {
+        await Page.AddInitScriptAsync("""localStorage.setItem('tanks.progress', '{"Xp":6000}')""");
+        await StartGame();
+    }
+
+    /// <summary>Lets "aim" point at the nearest enemy until the wave is won and an upgrade can be chosen.</summary>
+    protected async Task WinWave(Func<double, double, Task> aim)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (true)
+        {
+            var frame = await Frame();
+            if (frame.GetProperty("phase").GetString() == "Upgrading") break;
+            if (DateTime.UtcNow > deadline) Assert.Fail("The wave was not won");
+
+            var player = frame.GetProperty("player");
+            var target = frame.GetProperty("enemies").EnumerateArray()
+                .Select(e => (X: Difference(e, player, "x"), Y: Difference(e, player, "y")))
+                .OrderBy(d => Math.Sqrt(d.X * d.X + d.Y * d.Y))
+                .FirstOrDefault((X: 0, Y: -1));
+            double distance = Math.Sqrt(target.X * target.X + target.Y * target.Y);
+            await aim(target.X / distance, target.Y / distance);
+            await Page.WaitForTimeoutAsync(50);
+        }
+        await Assertions.Expect(Page.Locator(".upgrade:enabled")).ToHaveCountAsync(3);
+
+        static double Difference(JsonElement a, JsonElement b, string name) => a.GetProperty(name).GetDouble() - b.GetProperty(name).GetDouble();
+    }
+
     private const string GetFrame = "(await import(new URL('js/tanks/game.js', document.baseURI).href)).getLastFrame()";
 }
