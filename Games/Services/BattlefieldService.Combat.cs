@@ -16,7 +16,7 @@ public partial class BattlefieldService
     public const int MaxMissiles = 6;
     private const int MissilesPerPowerUp = 3;
     private const int MissileDamage = 80;
-    private const double MissileHitMargin = 8;
+    private const double MissileHitMargin = 8; // also for the shots of a jet, which are fast
     private const double MissileSpeed = 340;
     private const double MissileRange = 800;
     private const double MissileTurnSpeed = 5; // radians per second
@@ -73,7 +73,7 @@ public partial class BattlefieldService
     /// <summary>Launches a missile at the enemy that fits the aim best. Without an enemy in range it is not wasted.</summary>
     private void FireMissile()
     {
-        if (Player.Missiles == 0 || FindMissileTarget() is not { } target) return;
+        if (Player.Missiles == 0 || FindTarget(MissileRange) is not { } target) return;
 
         // Roughly in the direction of the barrel, but never away from the target
         double toTarget = Math.Atan2(target.Y - Player.Y, target.X - Player.X);
@@ -90,7 +90,8 @@ public partial class BattlefieldService
         AddEvent(GameEventType.MissileFire, missile.X, missile.Y);
     }
 
-    private EnemyTank? FindMissileTarget()
+    /// <summary>The enemy that fits the aim of the player best.</summary>
+    private EnemyTank? FindTarget(double range)
     {
         EnemyTank? best = null;
         double bestScore = double.MaxValue;
@@ -98,7 +99,7 @@ public partial class BattlefieldService
         {
             double dx = enemy.X - Player.X, dy = enemy.Y - Player.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
-            if (distance > MissileRange) continue;
+            if (distance > range) continue;
 
             double offAim = Math.Abs(EnemyAi.AngleDifference(Player.BarrelAngle, Math.Atan2(dy, dx)));
             double score = distance + 400 * offAim + (Map.HasLineOfSight(Player.X, Player.Y, enemy.X, enemy.Y) ? 0 : 600);
@@ -261,7 +262,7 @@ public partial class BattlefieldService
             double y = projectile.Y + Math.Sin(projectile.Angle) * distance;
             projectile.RemainingRange -= distance;
 
-            bool hitsWall = !Map.IsFree(x, y, 1);
+            bool hitsWall = !projectile.IsFromAir && !Map.IsFree(x, y, 1);
             if (hitsWall && projectile.Bounces > 0 && projectile.RemainingRange > 0)
             {
                 Bounce(projectile, x, y);
@@ -318,17 +319,17 @@ public partial class BattlefieldService
             else
             {
                 HitEnemy(projectile);
-                if (!projectile.IsSpent) HitMine(projectile);
+                if (!projectile.IsSpent && !projectile.IsFromAir) HitMine(projectile);
             }
         }
     }
 
-    /// <summary>Shots stop each other. The player's missiles are not stopped, but those of a boss can be shot down.</summary>
+    /// <summary>Shots stop each other. The missiles and jets of the player are not stopped, but the missiles of a boss can be shot down.</summary>
     private void CollideShots(Projectile a, Projectile b)
     {
         if (a.IsSpent || b.IsSpent || a.OwnerTeam == b.OwnerTeam) return;
         var (byPlayer, byEnemy) = a.OwnerTeam == Team.Player ? (a, b) : (b, a);
-        if (byPlayer.IsMissile || !IsNear(a.X, a.Y, b.X, b.Y, byEnemy.IsMissile ? 20 : 10)) return;
+        if (byPlayer.IsMissile || byPlayer.IsFromAir || !IsNear(a.X, a.Y, b.X, b.Y, byEnemy.IsMissile ? 20 : 10)) return;
 
         a.IsSpent = b.IsSpent = true;
         AddEvent(byEnemy.IsMissile ? GameEventType.Explosion : GameEventType.Hit, byEnemy.X, byEnemy.Y);
@@ -345,7 +346,7 @@ public partial class BattlefieldService
 
     private void HitEnemy(Projectile projectile)
     {
-        double margin = projectile.IsMissile ? MissileHitMargin : HitMargin;
+        double margin = projectile.IsMissile || projectile.IsFromAir ? MissileHitMargin : HitMargin;
         foreach (var enemy in Enemies)
         {
             if (!enemy.IsAlive || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, enemy.Radius + margin)) continue;
@@ -368,9 +369,9 @@ public partial class BattlefieldService
         }
     }
 
-    /// <summary>A heavy tank is only vulnerable from behind; a missile goes through its armor.</summary>
+    /// <summary>A heavy tank is only vulnerable from behind and from above; a missile goes through its armor.</summary>
     private static bool IsStoppedByArmor(Projectile projectile, EnemyTank enemy) =>
-        enemy.Behavior == EnemyBehavior.Heavy && Math.Abs(EnemyAi.AngleDifference(projectile.Angle, enemy.Angle)) > BackArmorAngle;
+        enemy.Behavior == EnemyBehavior.Heavy && !projectile.IsFromAir && Math.Abs(EnemyAi.AngleDifference(projectile.Angle, enemy.Angle)) > BackArmorAngle;
 
     // --- Mines ---
 

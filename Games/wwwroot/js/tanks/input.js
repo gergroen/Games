@@ -10,8 +10,9 @@ const MOVE_KEYS = {
   KeyD: [1, 0], ArrowRight: [1, 0]
 };
 const ACTION_KEYS = { Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyF: 'fullscreen' };
+const WEAPON_KEYS = { KeyE: 'missile', KeyQ: 'airstrike' };
 const CHOICE_KEY = /^(Digit|Numpad)[1-3]$/;
-const PAD = { A: 0, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+const PAD = { A: 0, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
 /**
  * @param container the game element
@@ -23,7 +24,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   const keys = new Set();
   const mouse = { x: 0, y: 0, seen: false, down: false, right: false };
   const actions = [];
-  let missilePressed = false;
+  const weapons = new Set(); // that were pressed since the previous frame
   let padButtons = [];
   let padDirection = null;
 
@@ -36,8 +37,8 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (e.code in ACTION_KEYS) {
       if (!e.repeat) actions.push(ACTION_KEYS[e.code]);
       e.preventDefault();
-    } else if (e.code === 'KeyE') {
-      if (!e.repeat) missilePressed = true;
+    } else if (e.code in WEAPON_KEYS) {
+      if (!e.repeat) weapons.add(WEAPON_KEYS[e.code]);
       e.preventDefault();
     } else if (CHOICE_KEY.test(e.code)) {
       if (!e.repeat) actions.push(`choose-${e.code.at(-1)}`);
@@ -64,7 +65,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (e.pointerType !== 'mouse') return;
     const onCanvas = e.target === canvas;
     const right = (e.buttons & 2) !== 0;
-    if (right && !mouse.right && onCanvas) missilePressed = true;
+    if (right && !mouse.right && onCanvas) weapons.add('missile');
     mouse.right = right;
     mouse.down = (e.buttons & 1) !== 0 && (mouse.down || onCanvas);
   };
@@ -72,10 +73,12 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   canvas.addEventListener('contextmenu', e => e.preventDefault(), { signal });
 
   // Not "click": that does not work while another finger holds a stick
-  container.querySelector('[data-action="missile"]').addEventListener('pointerdown', e => {
-    missilePressed = true;
-    e.preventDefault();
-  }, { signal });
+  for (const button of container.querySelectorAll('[data-weapon]')) {
+    button.addEventListener('pointerdown', e => {
+      weapons.add(button.dataset.weapon);
+      e.preventDefault();
+    }, { signal });
+  }
 
   // Show the joysticks as soon as someone touches the screen, also on a laptop with a touch screen
   container.addEventListener('pointerdown', e => {
@@ -95,7 +98,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   }
 
   function readGamepad() {
-    const none = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, fire: false, missile: false };
+    const none = { move: { x: 0, y: 0 }, aim: { x: 0, y: 0 }, fire: false };
     const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p?.connected);
     if (!pad) { padButtons = []; padDirection = null; return none; }
 
@@ -104,7 +107,8 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (justPressed(PAD.START)) actions.push('start-or-pause');
     if (justPressed(PAD.A)) actions.push('start');
     if (justPressed(PAD.SELECT)) actions.push('fullscreen');
-    const missile = justPressed(PAD.LB) || justPressed(PAD.RB);
+    if (justPressed(PAD.LB) || justPressed(PAD.RB)) weapons.add('missile');
+    if (justPressed(PAD.Y)) weapons.add('airstrike');
     padButtons = pressed;
 
     const dpad = limit(
@@ -119,8 +123,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     return {
       move,
       aim: deadZone(pad.axes[2] ?? 0, pad.axes[3] ?? 0),
-      fire: [PAD.A, PAD.LT, PAD.RT].some(i => pressed[i]),
-      missile
+      fire: [PAD.A, PAD.LT, PAD.RT].some(i => pressed[i])
     };
   }
 
@@ -141,13 +144,13 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
       }
 
       const touchFire = Math.hypot(aimStick.value.x, aimStick.value.y) > TOUCH_FIRE_THRESHOLD;
-      const missile = pad.missile || missilePressed;
-      missilePressed = false;
+      const missile = weapons.has('missile'), airstrike = weapons.has('airstrike');
+      weapons.clear();
       return {
         moveX: move.x, moveY: move.y,
         aimX: aim.x, aimY: aim.y,
         fire: pad.fire || touchFire || mouse.down || keys.has('Space'),
-        missile
+        missile, airstrike
       };
     },
     /** Returns the one-off actions (start, pause, next, choose-1, ...) since the previous call. */

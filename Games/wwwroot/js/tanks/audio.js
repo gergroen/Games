@@ -34,6 +34,8 @@ export function play(type, volume = 1) {
     case 'EnemyFire': tone('square', 260, 110, 0.14, 0.12 * volume); break;
     case 'MissileFire': burst(0.35, 0.4 * volume, 1400); tone('sawtooth', 120, 420, 0.3, 0.14 * volume); break;
     case 'DroneFire': tone('triangle', 900, 500, 0.06, 0.1 * volume); break;
+    case 'JetFire': burst(0.06, 0.22 * volume, 2600); break;
+    case 'Airstrike': melody('square', [1175, 1175, 1568], 0.09, 0.06); flyOver(2.1, 4.6, 0.55); break;
     case 'Explosion': burst(0.4, 0.6 * volume, 450); tone('sine', 110, 30, 0.4, 0.5 * volume); break;
     case 'MineLaid': tone('sine', 320, 170, 0.12, 0.14 * volume); break;
     case 'ArmorHit': tone('triangle', 2100, 1500, 0.08, 0.16 * volume); break;
@@ -81,6 +83,26 @@ function burst(duration, volume, cutoff) {
   filter.frequency.value = cutoff;
   source.connect(filter).connect(envelope(start, duration, volume));
   source.start(start, 0, duration);
+}
+
+/** Jets that come closer, are overhead after "peak" seconds and fly away again. */
+function flyOver(peak, duration, volume) {
+  const start = context.currentTime, end = start + duration;
+  const source = context.createBufferSource();
+  source.buffer = noise;
+  source.loop = true;
+  const filter = context.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(220, start);
+  filter.frequency.exponentialRampToValueAtTime(1600, start + peak);
+  filter.frequency.exponentialRampToValueAtTime(180, end);
+  const gain = context.createGain();
+  gain.gain.setValueAtTime(0.001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + peak);
+  gain.gain.exponentialRampToValueAtTime(0.001, end);
+  source.connect(filter).connect(gain).connect(master);
+  source.start(start);
+  source.stop(end);
 }
 
 function melody(shape, notes, tempo, volume) {

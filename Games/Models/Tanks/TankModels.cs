@@ -13,7 +13,7 @@ public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker,
 public enum World { Grassland, Desert, Snow, Night }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PowerUpType>))]
-public enum PowerUpType { Health, Shield, FirePower, Speed, Missiles, Drone }
+public enum PowerUpType { Health, Shield, FirePower, Speed, Missiles, Drone, Airstrike }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GamePhase>))]
 public enum GamePhase { Ready, Playing, Paused, Upgrading, GameOver }
@@ -21,7 +21,7 @@ public enum GamePhase { Ready, Playing, Paused, Upgrading, GameOver }
 [JsonConverter(typeof(JsonStringEnumConverter<GameEventType>))]
 public enum GameEventType
 {
-    PlayerFire, EnemyFire, MissileFire, DroneFire, MineLaid,
+    PlayerFire, EnemyFire, MissileFire, DroneFire, JetFire, Airstrike, MineLaid,
     Hit, ArmorHit, WallHit, Explosion, Kill, PlayerHit,
     PowerUp, UpgradeChosen, LevelUp,
     WaveStart, WaveCleared, BossStart, BossWarning, Reinforcement, BossKill, GameOver
@@ -31,8 +31,8 @@ public enum GameEventType
 public readonly record struct GameEvent(GameEventType Type, double X, double Y);
 
 /// <summary>Combined player input for one frame. Move and aim are vectors; a zero aim keeps the barrel where it is.
-/// Fire is true while the button is held, Missile only in the frame in which the button was pressed.</summary>
-public readonly record struct PlayerInput(double MoveX, double MoveY, double AimX, double AimY, bool Fire, bool Missile = false);
+/// Fire is true while the button is held, Missile and Airstrike only in the frame in which the button was pressed.</summary>
+public readonly record struct PlayerInput(double MoveX, double MoveY, double AimX, double AimY, bool Fire, bool Missile = false, bool Airstrike = false);
 
 /// <summary>A solid wall. X and Y are the top-left corner.</summary>
 public readonly record struct Obstacle(double X, double Y, double Width, double Height);
@@ -77,6 +77,9 @@ public class PlayerTank : Tank
 
     /// <summary>The number of anti-tank missiles that are left.</summary>
     public int Missiles { get; set; }
+
+    /// <summary>The number of airstrikes that the player can call.</summary>
+    public int Airstrikes { get; set; }
 
     // Remaining time of the power-up effects, in seconds
     public double ShieldTime { get; set; }
@@ -155,6 +158,9 @@ public class Projectile
     public bool IsMissile { get; set; }
     public Tank? Target { get; set; }
     public double TurnSpeed { get; set; } // radians per second
+
+    /// <summary>Fired by a jet: it flies over walls, mines and other shots and hits armor from above.</summary>
+    public bool IsFromAir { get; set; }
     public bool IsSpent { get; set; }
 }
 
@@ -180,6 +186,18 @@ public class Drone
     public double OrbitAngle { get; set; }
     public double FireTimer { get; set; }
     public double RemainingTime { get; set; }
+}
+
+/// <summary>A jet of an airstrike. It flies over everything in a straight line.</summary>
+public class Jet
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Angle { get; set; }
+    public double RemainingRange { get; set; }
+    public double GunTimer { get; set; }
+    public double MissileTimer { get; set; }
+    public int Missiles { get; set; }
 }
 
 public class PowerUp

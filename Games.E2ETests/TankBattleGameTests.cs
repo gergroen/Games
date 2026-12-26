@@ -76,6 +76,40 @@ public class TankBattleGameTests : BaseE2ETest
         await Expect(Page.Locator("#hudMissiles")).ToHaveCountAsync(0);
     }
 
+    /// <summary>In a real game this needs a power-up, which appears at random; so only the controls are tested here.</summary>
+    [TestMethod]
+    public async Task Airstrike_ShouldBeCalled_WithKeyGamepadAndButton()
+    {
+        await StartGame();
+        await Expect(Page.Locator("#hudAirstrikes")).ToHaveCountAsync(0);
+        await Expect(Page.Locator(".airstrike-button")).ToBeHiddenAsync();
+
+        var calls = await Page.EvaluateAsync<bool[]>("""
+            async () => {
+                const { createInput } = await import(new URL('js/tanks/input.js', document.baseURI).href);
+                const container = document.getElementById('tankGameContainer');
+                const listeners = new AbortController();
+                const input = createInput(container, container.querySelector('#tankCanvas'), listeners.signal, () => ({ x: 0, y: 0 }));
+                const calls = [input.read().airstrike];
+
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' }));
+                calls.push(input.read().airstrike, input.read().airstrike);
+
+                container.querySelector('.airstrike-button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+                calls.push(input.read().airstrike, input.read().airstrike);
+
+                const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 3 }));
+                navigator.getGamepads = () => [{ connected: true, buttons, axes: [0, 0, 0, 0] }];
+                calls.push(input.read().airstrike, input.read().airstrike);
+
+                listeners.abort();
+                return calls;
+            }
+            """);
+
+        CollectionAssert.AreEqual(new[] { false, true, false, true, false, true, false }, calls, "Every press calls one airstrike");
+    }
+
     [TestMethod]
     public async Task Upgrade_ShouldBeChosen_AfterAWave()
     {
@@ -308,19 +342,25 @@ public class TouchTests : BaseE2ETest
     [TestMethod]
     [DataRow(390, 844)]
     [DataRow(740, 360)]
-    public async Task MissileButton_ShouldNotCoverOtherControls(int width, int height)
+    [DataRow(320, 568)]
+    public async Task WeaponButtons_ShouldNotCoverOtherControls(int width, int height)
     {
         await StartGame();
         await Page.SetViewportSizeAsync(width, height);
+        await Page.EvalOnSelectorAsync(".airstrike-button", "e => e.hidden = false");
 
-        var button = (await Page.Locator(".missile-button").BoundingBoxAsync())!;
-        foreach (var other in new[] { "[data-stick=aim]", "[data-stick=move]", "#radarCanvas", ".hud-buttons", ".hud-player" })
+        string[] weapons = [".missile-button", ".airstrike-button"];
+        foreach (var weapon in weapons)
         {
-            var box = (await Page.Locator(other).BoundingBoxAsync())!;
-            bool apart = button.X >= box.X + box.Width || box.X >= button.X + button.Width || button.Y >= box.Y + box.Height || box.Y >= button.Y + button.Height;
-            Assert.IsTrue(apart, $"The missile button covers {other}");
+            var button = (await Page.Locator(weapon).BoundingBoxAsync())!;
+            foreach (var other in new[] { "[data-stick=aim]", "[data-stick=move]", "#radarCanvas", ".hud-buttons", ".hud-player" }.Union(weapons.Where(w => w != weapon)))
+            {
+                var box = (await Page.Locator(other).BoundingBoxAsync())!;
+                bool apart = button.X >= box.X + box.Width || box.X >= button.X + button.Width || button.Y >= box.Y + box.Height || box.Y >= button.Y + button.Height;
+                Assert.IsTrue(apart, $"{weapon} covers {other}");
+            }
+            Assert.IsTrue(button.X >= 0 && button.X + button.Width <= width && button.Y + button.Height <= height);
         }
-        Assert.IsTrue(button.X >= 0 && button.X + button.Width <= width && button.Y + button.Height <= height);
     }
 
     [TestMethod]

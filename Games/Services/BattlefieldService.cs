@@ -5,7 +5,8 @@ namespace Games.Services;
 /// <summary>
 /// The tank battle simulation. It knows nothing about the screen; input comes in and a
 /// <see cref="FrameState"/> goes out. This part has the course of the game: the player, waves,
-/// upgrades and power-ups. Everything that shoots or explodes is in BattlefieldService.Combat.cs.
+/// upgrades and power-ups. Everything that shoots or explodes is in BattlefieldService.Combat.cs,
+/// except the airstrike, which has its own file.
 /// </summary>
 public partial class BattlefieldService
 {
@@ -137,10 +138,11 @@ public partial class BattlefieldService
             MapId,
             ToView(Player, "Player", Player.ShieldTime > 0, false),
             [.. Enemies.Select(e => ToView(e, e.Behavior.ToString(), false, e.IsWarning))],
-            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam, p.IsMissile))],
+            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam, p.IsMissile, p.IsFromAir))],
             [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, Math.Round(p.RemainingTime, 1)))],
             [.. Mines.Select(m => new MineView(Math.Round(m.X, 1), Math.Round(m.Y, 1), m.IsArmed))],
             Drone is null ? null : new DroneView(Math.Round(Drone.X, 1), Math.Round(Drone.Y, 1), Math.Round(Drone.Angle, 3)),
+            [.. Jets.Select(j => new JetView(Math.Round(j.X, 1), Math.Round(j.Y, 1), Math.Round(j.Angle, 3)))],
             [.. _events]);
         _events.Clear();
         return frame;
@@ -150,6 +152,7 @@ public partial class BattlefieldService
     {
         UpdatePlayer(dt, input);
         UpdateDrone(dt);
+        UpdateJets(dt);
         UpdateEnemies(dt);
         SeparateTanks();
         UpdateProjectiles(dt);
@@ -172,6 +175,7 @@ public partial class BattlefieldService
         Projectiles.Clear();
         Mines.Clear();
         PowerUps.Clear();
+        Jets.Clear();
     }
 
     // --- Player ---
@@ -215,6 +219,7 @@ public partial class BattlefieldService
 
         _missileTimer -= dt;
         if (input.Missile && _missileTimer <= 0) FireMissile();
+        if (input.Airstrike) CallAirstrike();
     }
 
     private void HealPlayer(int hp) => Player.Hp = Math.Min(Player.MaxHp, Player.Hp + hp);
@@ -414,6 +419,10 @@ public partial class BattlefieldService
             case PowerUpType.Speed: Player.SpeedBoostTime = 10; break;
             case PowerUpType.Missiles: AddMissiles(MissilesPerPowerUp); break;
             case PowerUpType.Drone: LaunchDrone(); break;
+            case PowerUpType.Airstrike:
+                Player.Airstrikes = Math.Min(MaxAirstrikes, Player.Airstrikes + 1);
+                ShowBanner("Airstrike ready", 3, "Press Q, gamepad Y or the jet button");
+                break;
         }
 
         Score += 25;

@@ -10,15 +10,18 @@ public sealed record FrameState(
     PowerUpView[] PowerUps,
     MineView[] Mines,
     DroneView? Drone,
+    JetView[] Jets,
     GameEvent[] Events);
 
 public sealed record TankView(
     int Id, double X, double Y, double Angle, double BarrelAngle, double Radius,
     int Hp, int MaxHp, string Kind, bool Shielded, bool Warning);
 
-public sealed record ShotView(double X, double Y, double Angle, Team Team, bool Missile);
+public sealed record ShotView(double X, double Y, double Angle, Team Team, bool Missile, bool FromAir);
 
 public sealed record DroneView(double X, double Y, double Angle);
+
+public sealed record JetView(double X, double Y, double Angle);
 
 public sealed record MineView(double X, double Y, bool Armed);
 

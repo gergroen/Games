@@ -234,6 +234,7 @@ public class BattlefieldServiceTests
     [DataRow(PowerUpType.Speed)]
     [DataRow(PowerUpType.Missiles)]
     [DataRow(PowerUpType.Drone)]
+    [DataRow(PowerUpType.Airstrike)]
     public void PowerUp_HasItsEffect(PowerUpType type)
     {
         var game = StartGame();
@@ -253,6 +254,7 @@ public class BattlefieldServiceTests
             case PowerUpType.Speed: Assert.IsGreaterThan(speed, player.EffectiveSpeed); break;
             case PowerUpType.Missiles: Assert.AreEqual(BattlefieldService.StartMissiles + 3, player.Missiles); break;
             case PowerUpType.Drone: Assert.IsNotNull(game.Drone); break;
+            case PowerUpType.Airstrike: Assert.AreEqual(1, player.Airstrikes); break;
         }
     }
 
