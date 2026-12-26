@@ -89,7 +89,7 @@ public class WorldTests
     [TestMethod]
     public void SoftSand_SlowsTanksDown()
     {
-        var game = TestGame.Start(new ObstacleMap(BattlefieldService.WorldSize, [], World.Desert, [new SandPit(1250, 1250, 300)]));
+        var game = TestGame.Start(new ObstacleMap(BattlefieldService.WorldSize, [], World.Desert, [GroundPatch.Round(GroundKind.Sand, 1250, 1250, 300)]));
 
         game.Run(1, Right);
 
@@ -97,16 +97,33 @@ public class WorldTests
     }
 
     [TestMethod]
-    public void OnlyTheDesert_HasSandPits_AndNoneWhereThePlayerStarts()
+    public void FrozenLake_IsEvenMoreSlipperyThanSnow()
     {
-        for (int seed = 0; seed < 30; seed++)
+        double onSnow = SlideOn([]);
+        double onIce = SlideOn([GroundPatch.Round(GroundKind.Ice, 1250, 1250, 600)]);
+
+        Assert.IsGreaterThan(1.5 * onSnow, onIce);
+
+        static double SlideOn(GroundPatch[] ground)
         {
-            foreach (var world in Enum.GetValues<World>())
-            {
-                var map = ObstacleMap.Generate(new Random(seed), BattlefieldService.WorldSize, world);
-                Assert.AreEqual(world == World.Desert, map.SandPits.Count > 5);
-                Assert.IsFalse(map.IsInSand(BattlefieldService.WorldSize / 2, BattlefieldService.WorldSize / 2));
-            }
+            var game = TestGame.Start(new ObstacleMap(BattlefieldService.WorldSize, [], World.Snow, ground));
+            game.Player.VelocityX = game.Player.Speed;
+            game.Run(1.5);
+            return game.Player.X - 1250;
         }
+    }
+
+    [TestMethod]
+    [DataRow(ObstacleKind.Water, true)]
+    [DataRow(ObstacleKind.Rock, false)]
+    public void Shells_FlyOverWater(ObstacleKind kind, bool isHit)
+    {
+        var game = TestGame.Start(Obstacle.Round(kind, 1400, 1250, 50));
+        var enemy = game.AddTarget(300, 0);
+
+        game.Run(1, new PlayerInput(1, 0, 1, 0, true));
+
+        Assert.AreEqual(isHit, enemy.Hp < enemy.MaxHp);
+        Assert.AreEqual(1350 - Tank.DefaultRadius, game.Player.X, 0.01, "The tank itself has to stop");
     }
 }

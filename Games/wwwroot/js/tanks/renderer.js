@@ -2,7 +2,8 @@
 import {
   circle as fillCircle, drawDroneShape, drawJetMarks, drawJetShadow, drawJetShape, drawMineShape, drawMissileShape, drawTankShape
 } from './shapes.js';
-import { WORLDS, createBeamSprite, createGlowSprite, createGroundTile, createSandSprite } from './worlds.js';
+import { createScenery } from './scenery.js';
+import { WORLDS, createBeamSprite, createGlowSprite, createGroundTile } from './worlds.js';
 
 // The shortest side of the screen always shows this much of the world, so a phone and a large
 // monitor play the same game. Enemies open fire within half of this (see EnemyAi.EngagementRange).
@@ -29,14 +30,14 @@ export function createRenderer(canvas, radarCanvas) {
   const ctx = canvas.getContext('2d');
   const radar = radarCanvas.getContext('2d');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const sand = createSandSprite();
   const glow = createGlowSprite();
   const beam = createBeamSprite();
   const darkness = document.createElement('canvas');
   const dark = darkness.getContext('2d');
+  const radarMap = document.createElement('canvas');
 
   const view = { width: 1, height: 1, scale: 1, zoom: 1, x: 0, y: 0 };
-  let map = { size: 2500, obstacles: [], sandPits: [] };
+  let map = { size: 2500 };
   let world = null;
   let ground = null;
   let time = 0;
@@ -45,6 +46,11 @@ export function createRenderer(canvas, radarCanvas) {
   let particles = [];
   const lastTrack = new Map(); // tank id -> position of its last track mark
   let playerPosition = { x: 0, y: 0 };
+
+  const isVisible = (x, y, margin) =>
+    x > view.x - margin && x < view.x + view.width + margin &&
+    y > view.y - margin && y < view.y + view.height + margin;
+  const scenery = createScenery(ctx, isVisible);
 
   function resize(width, height) {
     if (width === 0 || height === 0) return;
@@ -62,6 +68,9 @@ export function createRenderer(canvas, radarCanvas) {
 
     radarCanvas.width = Math.round(radarCanvas.clientWidth * ratio);
     radarCanvas.height = Math.round(radarCanvas.clientHeight * ratio);
+
+    scenery.setScale(view.scale);
+    if (world) drawRadarMap();
   }
 
   function setMap(newMap) {
@@ -71,6 +80,8 @@ export function createRenderer(canvas, radarCanvas) {
     tracks = [];
     particles = [];
     lastTrack.clear();
+    scenery.setMap(map, world);
+    drawRadarMap();
   }
 
   function draw(frame, dt) {
@@ -82,6 +93,7 @@ export function createRenderer(canvas, radarCanvas) {
         [frame.player, ...frame.enemies].forEach(leaveTrack);
         frame.shots.filter(s => s.missile).forEach(leaveSmoke);
       }
+      if (!reducedMotion.matches) scenery.forEachChimney((x, y) => leaveChimneySmoke(x, y, dt));
       frame.events.forEach(addEffects);
       updateParticles(dt);
       if (lastTrack.size > 200) lastTrack.clear();
@@ -104,7 +116,7 @@ export function createRenderer(canvas, radarCanvas) {
     if (frame.phase !== 'GameOver') drawTank(frame.player);
     frame.enemies.forEach(drawTank);
     frame.shots.filter(s => !s.fromAir).forEach(drawShot);
-    map.obstacles.forEach(drawWall);
+    scenery.drawBuildings();
     if (frame.drone && frame.phase !== 'GameOver') drawDrone(frame.drone);
     frame.jets.forEach(drawShadowOfJet);
     frame.shots.filter(s => s.fromAir).forEach(drawShot);
@@ -122,10 +134,6 @@ export function createRenderer(canvas, radarCanvas) {
     return Math.min(Math.max(player - visible / 2, 0), map.size - visible);
   }
 
-  const isVisible = (x, y, margin) =>
-    x > view.x - margin && x < view.x + view.width + margin &&
-    y > view.y - margin && y < view.y + view.height + margin;
-
   // --- World ---
 
   function drawGround() {
@@ -134,9 +142,7 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.strokeStyle = world.outside;
     ctx.lineWidth = 8;
     ctx.strokeRect(0, 0, map.size, map.size);
-    for (const { x, y, radius } of map.sandPits) {
-      if (isVisible(x, y, radius)) ctx.drawImage(sand, x - radius, y - radius, radius * 2, radius * 2);
-    }
+    scenery.drawGround(reducedMotion.matches ? 0 : time);
   }
 
   /** Flakes that drift over the screen and come back on the other side. */
@@ -181,6 +187,7 @@ export function createRenderer(canvas, radarCanvas) {
     for (const shot of frame.shots) shine(shot.x, shot.y, shot.missile ? 75 : 42);
     for (const mine of frame.mines) if (isLit(mine)) shine(mine.x, mine.y, 34);
     for (const powerUp of frame.powerUps) shine(powerUp.x, powerUp.y, 48);
+    scenery.forEachLight(shine);
     if (frame.drone) shine(frame.drone.x, frame.drone.y, 60);
     for (const jet of frame.jets) {
       shine(jet.x, jet.y, 130);
@@ -190,36 +197,6 @@ export function createRenderer(canvas, radarCanvas) {
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(darkness, 0, 0, canvas.width, canvas.height);
-  }
-
-  function drawWall({ x, y, width, height }) {
-    if (!isVisible(x + width / 2, y + height / 2, Math.max(width, height))) return;
-    const depth = 10;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.fillRect(x + 8, y + 10, width, height);
-    ctx.fillStyle = world.wall.side;
-    ctx.fillRect(x, y, width, height);
-    ctx.fillStyle = world.wall.top;
-    ctx.fillRect(x, y, width, height - depth);
-
-    // Brick pattern on top
-    ctx.strokeStyle = world.wall.line;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    const rows = Math.max(1, Math.round((height - depth) / 18));
-    const rowHeight = (height - depth) / rows;
-    for (let row = 0; row < rows; row++) {
-      const top = y + row * rowHeight;
-      if (row > 0) { ctx.moveTo(x, top); ctx.lineTo(x + width, top); }
-      for (let bx = x + (row % 2 ? 18 : 36); bx < x + width - 4; bx += 36) {
-        ctx.moveTo(bx, top);
-        ctx.lineTo(bx, top + rowHeight);
-      }
-    }
-    ctx.stroke();
-    ctx.strokeStyle = world.wall.edge;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, width, height);
   }
 
   function leaveTrack(tank) {
@@ -318,6 +295,11 @@ export function createRenderer(canvas, radarCanvas) {
     addParticle({ x, y, vx: random(-8, 8), vy: random(-8, 8), life: random(0.5, 0.9), size: 3, grow: 12, color: '215,215,205', alpha: 0.5 });
   }
 
+  function leaveChimneySmoke(x, y, dt) {
+    if (Math.random() > dt * 2.2) return;
+    addParticle({ x, y, vx: random(6, 14), vy: random(-20, -12), life: random(1.8, 2.8), size: 3, grow: 4, color: '225,225,225', alpha: 0.4 });
+  }
+
   const isLit = mine => mine.armed && Math.sin(time * 9 + mine.x) > 0;
 
   function drawMine(mine) {
@@ -328,7 +310,7 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.restore();
   }
 
-  /** The drone flies, so it is drawn above the walls with its shadow further away. */
+  /** The drone flies, so it is drawn above the buildings with its shadow further away. */
   function drawDrone(drone) {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     circle(drone.x + 12, drone.y + 18, 12);
@@ -410,7 +392,7 @@ export function createRenderer(canvas, radarCanvas) {
       case 'ArmorHit': explode(event, 6, 160, '235,240,245', 0.25); break;
       case 'Reinforcement': addParticle({ ...event, life: 0.5, size: 12, grow: 90, color: '255,90,70', alpha: 0.6 }); break;
       case 'UpgradeChosen': explode(event, 24, 170, '140,220,255', 0.8); break;
-      case 'WallHit': explode(event, 5, 90, '190,180,160', 0.3); break;
+      case 'WallHit': explode(event, 6, 90, scenery.debrisColor(event.x, event.y), 0.35); break;
       case 'Hit': explode(event, 8, 130, '255,190,90', 0.35); break;
       case 'PlayerHit':
         explode(event, 10, 140, '255,120,80', 0.4);
@@ -463,14 +445,20 @@ export function createRenderer(canvas, radarCanvas) {
 
   // --- Radar ---
 
+  /** The part of the radar that stays the same. */
+  function drawRadarMap() {
+    radarMap.width = radarCanvas.width;
+    radarMap.height = radarCanvas.height;
+    if (radarMap.width > 0) scenery.drawOnRadar(radarMap.getContext('2d'), radarMap.width / map.size);
+  }
+
   function drawRadar(frame) {
     const scale = radarCanvas.width / map.size;
     const dot = radarCanvas.width / 42;
     radar.setTransform(1, 0, 0, 1, 0, 0);
     radar.clearRect(0, 0, radarCanvas.width, radarCanvas.height);
 
-    radar.fillStyle = 'rgba(190,180,155,0.45)';
-    for (const o of map.obstacles) radar.fillRect(o.x * scale, o.y * scale, o.width * scale, o.height * scale);
+    if (radarMap.width > 0) radar.drawImage(radarMap, 0, 0);
     radar.strokeStyle = 'rgba(255,255,255,0.35)';
     radar.strokeRect(view.x * scale, view.y * scale, view.width * scale, view.height * scale);
 

@@ -71,7 +71,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
     [JSInvokable]
     public MapState GetMap() => new(
-        Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.World, Battlefield.Map.Obstacles, Battlefield.Map.SandPits);
+        Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.World, Battlefield.Map.Obstacles, Battlefield.Map.Ground);
 
     [JSInvokable]
     public void Pause()

@@ -199,7 +199,7 @@ public partial class BattlefieldService
         int count = Math.Min(2, MaxBossHelpers - Enemies.Count(e => e.IsAlive && e != boss));
         for (int i = 0; i < count; i++)
         {
-            // Beside the boss, unless there is a wall
+            // Beside the boss, unless something is in the way
             double angle = boss.BarrelAngle + (i == 0 ? 1 : -1) * Math.PI / 2;
             double x = boss.X + Math.Cos(angle) * 75, y = boss.Y + Math.Sin(angle) * 75;
             if (!Map.IsFree(x, y, Tank.DefaultRadius)) (x, y) = FindFreeSpot(350, 700, 60);
@@ -262,18 +262,20 @@ public partial class BattlefieldService
             double y = projectile.Y + Math.Sin(projectile.Angle) * distance;
             projectile.RemainingRange -= distance;
 
-            bool hitsWall = !projectile.IsFromAir && !Map.IsFree(x, y, 1);
-            if (hitsWall && projectile.Bounces > 0 && projectile.RemainingRange > 0)
+            bool isStopped = !projectile.IsFromAir && Map.StopsShot(x, y);
+            if (isStopped && projectile.Bounces > 0 && projectile.RemainingRange > 0)
             {
-                Bounce(projectile, x, y);
+                projectile.Angle = Map.Bounce(projectile.X, projectile.Y, x, y);
+                projectile.Bounces--;
+                AddEvent(GameEventType.WallHit, projectile.X, projectile.Y);
                 continue;
             }
-            if (!hitsWall) (projectile.X, projectile.Y) = (x, y);
-            if (!hitsWall && projectile.RemainingRange > 0) continue;
+            if (!isStopped) (projectile.X, projectile.Y) = (x, y);
+            if (!isStopped && projectile.RemainingRange > 0) continue;
 
             projectile.IsSpent = true;
             if (projectile.IsMissile) ExplodeMissile(projectile, null);
-            else if (hitsWall) AddEvent(GameEventType.WallHit, x, y);
+            else if (isStopped) AddEvent(GameEventType.WallHit, x, y);
         }
     }
 
@@ -288,18 +290,6 @@ public partial class BattlefieldService
 
         double toTarget = Math.Atan2(target.Y - missile.Y, target.X - missile.X);
         missile.Angle = EnemyAi.RotateTowards(missile.Angle, toTarget, missile.TurnSpeed * dt);
-    }
-
-    /// <summary>Mirrors the direction on the side of the wall that was hit; x and y are where the shot would have gone.</summary>
-    private void Bounce(Projectile projectile, double x, double y)
-    {
-        bool flipX = !Map.IsFree(x, projectile.Y, 1), flipY = !Map.IsFree(projectile.X, y, 1);
-        if (!flipX && !flipY) flipX = flipY = true; // exactly on a corner
-
-        double dx = Math.Cos(projectile.Angle) * (flipX ? -1 : 1), dy = Math.Sin(projectile.Angle) * (flipY ? -1 : 1);
-        projectile.Angle = Math.Atan2(dy, dx);
-        projectile.Bounces--;
-        AddEvent(GameEventType.WallHit, projectile.X, projectile.Y);
     }
 
     private void ResolveHits()
@@ -405,7 +395,7 @@ public partial class BattlefieldService
 
     // --- Explosions and damage ---
 
-    /// <summary>Damages the enemy that was hit, and to a lesser extent the ones around it that are not behind a wall.</summary>
+    /// <summary>Damages the enemy that was hit, and to a lesser extent the ones around it that have no cover.</summary>
     private void ExplodeMissile(Projectile missile, EnemyTank? hit)
     {
         AddEvent(GameEventType.Explosion, missile.X, missile.Y);

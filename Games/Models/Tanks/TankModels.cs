@@ -34,11 +34,32 @@ public readonly record struct GameEvent(GameEventType Type, double X, double Y);
 /// Fire is true while the button is held, Missile and Airstrike only in the frame in which the button was pressed.</summary>
 public readonly record struct PlayerInput(double MoveX, double MoveY, double AimX, double AimY, bool Fire, bool Missile = false, bool Airstrike = false);
 
-/// <summary>A solid wall. X and Y are the top-left corner.</summary>
-public readonly record struct Obstacle(double X, double Y, double Width, double Height);
+/// <summary>Everything a tank cannot drive through. A tree is a palm in the desert and a pine in the snow.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ObstacleKind>))]
+public enum ObstacleKind { Wall, House, Barn, Hedge, IceBlock, Silo, HayBale, Tree, Rock, Cactus, Igloo, Water }
 
-/// <summary>A round patch of soft sand that slows tanks down.</summary>
-public readonly record struct SandPit(double X, double Y, double Radius);
+/// <summary>Something solid on the battlefield. X and Y are the top-left corner; a round one fills the circle inside.</summary>
+public readonly record struct Obstacle(double X, double Y, double Width, double Height, ObstacleKind Kind = ObstacleKind.Wall)
+{
+    public bool IsRound => Kind >= ObstacleKind.Silo;
+
+    /// <summary>Shots fly over water, and tanks can see each other across it.</summary>
+    public bool StopsShots => Kind != ObstacleKind.Water;
+
+    public static Obstacle Round(ObstacleKind kind, double centerX, double centerY, double radius) =>
+        new(centerX - radius, centerY - radius, 2 * radius, 2 * radius, kind);
+}
+
+/// <summary>Soft sand slows tanks down and on ice they hardly have any grip. The other kinds are only there to look at.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GroundKind>))]
+public enum GroundKind { Sand, Ice, Grass, Field, Road }
+
+/// <summary>A piece of ground that is different. X and Y are the top-left corner; sand, ice and grass are round.</summary>
+public readonly record struct GroundPatch(double X, double Y, double Width, double Height, GroundKind Kind)
+{
+    public static GroundPatch Round(GroundKind kind, double centerX, double centerY, double radius) =>
+        new(centerX - radius, centerY - radius, 2 * radius, 2 * radius, kind);
+}
 
 public abstract class Tank
 {
@@ -151,7 +172,7 @@ public class Projectile
     public Team OwnerTeam { get; set; }
     public int Damage { get; set; } = DefaultDamage;
 
-    /// <summary>How many times it can still bounce off a wall.</summary>
+    /// <summary>How many times it can still bounce off a wall or anything else.</summary>
     public int Bounces { get; set; }
 
     /// <summary>A missile steers towards its target and explodes.</summary>
@@ -159,7 +180,7 @@ public class Projectile
     public Tank? Target { get; set; }
     public double TurnSpeed { get; set; } // radians per second
 
-    /// <summary>Fired by a jet: it flies over walls, mines and other shots and hits armor from above.</summary>
+    /// <summary>Fired by a jet: it flies over obstacles, mines and other shots and hits armor from above.</summary>
     public bool IsFromAir { get; set; }
     public bool IsSpent { get; set; }
 }

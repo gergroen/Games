@@ -2,190 +2,248 @@ using Games.Models.Tanks;
 
 namespace Games.Services;
 
-/// <summary>The walls and the ground of the battlefield, and how tanks move on it.</summary>
-public sealed class ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles, World world = World.Grassland, IReadOnlyList<SandPit>? sandPits = null)
+/// <summary>What stands and lies on the battlefield, and how tanks and shots move across it.</summary>
+public sealed class ObstacleMap
 {
     public const double SandSpeedFactor = 0.55;
-    private const double SnowGrip = 2.2; // per second: how quickly a tank gets the speed its driver wants
-    private const int SandPitCount = 16;
 
-    private const int TargetCount = 26;
-    private const double EdgeMargin = 130;
-    private const double MinGap = 110; // wide enough for tanks to pass, so every spot stays reachable
-    private const double ClearCenterRadius = 260;
+    // Per second: how quickly a tank gets the speed its driver wants
+    private const double SnowGrip = 2.2;
+    private const double IceGrip = 0.8;
 
-    // An array, because WebAssembly goes through it thousands of times per second
-    private readonly Obstacle[] _obstacles = [.. obstacles];
-    private readonly SandPit[] _sandPits = [.. sandPits ?? []];
+    private const double ShotRadius = 1;
 
-    public double Size { get; } = size;
-    public World World { get; } = world;
-    public IReadOnlyList<Obstacle> Obstacles => _obstacles;
-    public IReadOnlyList<SandPit> SandPits => _sandPits;
+    // WebAssembly looks for obstacles thousands of times per second. So the map is divided into cells that
+    // know which obstacles are within reach of a tank in that cell; for most of them there are none.
+    private const double CellSize = 125;
+    private const double MaxReach = 90;
+    private readonly int _cells;
+    private readonly Shape[][] _near;
 
-    public static ObstacleMap Generate(Random random, double size, World world = World.Grassland)
+    private readonly Shape[] _all;
+    private readonly Shape[] _tall;
+    private readonly GroundPatch[] _special;
+
+    public ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles, World world = World.Grassland, IReadOnlyList<GroundPatch>? ground = null)
     {
-        var placed = new List<Obstacle>();
-        double center = size / 2;
-
-        for (int attempt = 0; attempt < 600 && placed.Count < TargetCount; attempt++)
+        Size = size;
+        World = world;
+        Obstacles = obstacles;
+        Ground = ground ?? [];
+        _all = [.. obstacles.Select(o => new Shape(o))];
+        _tall = [.. _all.Where(s => s.StopsShots)];
+        _cells = (int)Math.Ceiling(size / CellSize);
+        _near = new Shape[_cells * _cells][];
+        for (int i = 0; i < _near.Length; i++)
         {
-            double length = 150 + random.NextDouble() * 170;
-            double thickness = 44 + random.NextDouble() * 16;
-            double block = 80 + random.NextDouble() * 60;
-            var (width, height) = random.Next(3) switch
-            {
-                0 => (length, thickness),
-                1 => (thickness, length),
-                _ => (block, block)
-            };
-
-            var candidate = new Obstacle(
-                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin - width)),
-                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin - height)),
-                Math.Round(width),
-                Math.Round(height));
-
-            if (Overlaps(candidate, center, center, ClearCenterRadius)) continue;
-            if (placed.Any(other => IsCloserThan(candidate, other, MinGap))) continue;
-            placed.Add(candidate);
+            double left = i % _cells * CellSize, top = i / _cells * CellSize;
+            _near[i] = [.. _all.Where(s => s.IsNearBox(left, top, left + CellSize, top + CellSize, MaxReach))];
         }
-
-        return new ObstacleMap(size, placed, world, world == World.Desert ? GenerateSandPits(random, size) : null);
+        _special = [.. Ground.Where(g => g.Kind is GroundKind.Sand or GroundKind.Ice)];
     }
 
-    private static List<SandPit> GenerateSandPits(Random random, double size)
-    {
-        var pits = new List<SandPit>();
-        for (int attempt = 0; attempt < 300 && pits.Count < SandPitCount; attempt++)
-        {
-            var pit = new SandPit(
-                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin)),
-                Math.Round(EdgeMargin + random.NextDouble() * (size - 2 * EdgeMargin)),
-                Math.Round(75 + random.NextDouble() * 60));
-            bool isFree = !pits.Any(other => Distance(pit, other.X, other.Y) < pit.Radius + other.Radius + 60)
-                && Distance(pit, size / 2, size / 2) > pit.Radius + 60;
-            if (isFree) pits.Add(pit);
-        }
-        return pits;
+    public double Size { get; }
+    public World World { get; }
+    public IReadOnlyList<Obstacle> Obstacles { get; }
+    public IReadOnlyList<GroundPatch> Ground { get; }
 
-        static double Distance(SandPit pit, double x, double y) => Math.Sqrt((pit.X - x) * (pit.X - x) + (pit.Y - y) * (pit.Y - y));
-    }
+    // --- Driving ---
 
-    public bool IsInSand(double x, double y)
+    /// <summary>Drives a tank at the wanted velocity. Soft sand slows it down, and on snow and ice it slides.
+    /// Returns false when something was in the way.</summary>
+    public bool Drive(Tank tank, double velocityX, double velocityY, double dt)
     {
-        foreach (ref readonly var pit in _sandPits.AsSpan())
-        {
-            if ((pit.X - x) * (pit.X - x) + (pit.Y - y) * (pit.Y - y) < pit.Radius * pit.Radius) return true;
-        }
-        return false;
-    }
-
-    /// <summary>Drives a tank at the wanted velocity. Soft sand slows it down and on snow it slides.</summary>
-    public void Drive(Tank tank, double velocityX, double velocityY, double dt)
-    {
-        if (IsInSand(tank.X, tank.Y))
+        var ground = SpecialGroundAt(tank.X, tank.Y);
+        if (ground == GroundKind.Sand)
         {
             velocityX *= SandSpeedFactor;
             velocityY *= SandSpeedFactor;
         }
-        if (World == World.Snow)
+        if (ground == GroundKind.Ice || World == World.Snow)
         {
-            double grip = 1 - Math.Exp(-SnowGrip * dt);
+            double grip = 1 - Math.Exp(-(ground == GroundKind.Ice ? IceGrip : SnowGrip) * dt);
             velocityX = tank.VelocityX + (velocityX - tank.VelocityX) * grip;
             velocityY = tank.VelocityY + (velocityY - tank.VelocityY) * grip;
         }
 
         double startX = tank.X, startY = tank.Y;
-        Move(tank, velocityX * dt, velocityY * dt);
+        bool isFree = Move(tank, velocityX * dt, velocityY * dt);
 
         // Against a wall the speed is gone as well
         tank.VelocityX = (tank.X - startX) / dt;
         tank.VelocityY = (tank.Y - startY) / dt;
+        return isFree;
     }
 
+    /// <summary>Moves a tank and slides it along obstacles and the edge of the world. Returns false when it was in the way.</summary>
+    public bool Move(Tank tank, double dx, double dy)
+    {
+        double radius = tank.Radius;
+        double wantedX = tank.X + dx, wantedY = tank.Y + dy;
+        double x = wantedX, y = wantedY;
+
+        // One obstacle can push a tank into the next one, such as from a pond into the palm beside it
+        var near = Near(x, y);
+        bool isPushed = near.Length > 0;
+        for (int pass = 0; pass < 3 && isPushed; pass++)
+        {
+            isPushed = false;
+            foreach (ref readonly var shape in near.AsSpan())
+            {
+                if (!shape.Overlaps(x, y, radius)) continue;
+                shape.PushOut(ref x, ref y, radius);
+                isPushed = true;
+            }
+        }
+
+        tank.X = Math.Clamp(x, radius, Size - radius);
+        tank.Y = Math.Clamp(y, radius, Size - radius);
+        return tank.X == wantedX && tank.Y == wantedY;
+    }
+
+    /// <summary>The ground at this spot when it changes how a tank drives: sand, ice or nothing special.</summary>
+    public GroundKind? SpecialGroundAt(double x, double y)
+    {
+        foreach (ref readonly var patch in _special.AsSpan())
+        {
+            double radius = patch.Width / 2, dx = x - patch.X - radius, dy = y - patch.Y - radius;
+            if (dx * dx + dy * dy < radius * radius) return patch.Kind;
+        }
+        return null;
+    }
+
+    /// <summary>True when a tank of this size fits here.</summary>
     public bool IsFree(double x, double y, double radius)
     {
         if (x < radius || y < radius || x > Size - radius || y > Size - radius) return false;
-        foreach (ref readonly var obstacle in _obstacles.AsSpan())
+        foreach (ref readonly var shape in (radius <= MaxReach ? Near(x, y) : _all).AsSpan())
         {
-            if (Overlaps(obstacle, x, y, radius)) return false;
+            if (shape.Overlaps(x, y, radius)) return false;
         }
         return true;
     }
 
-    /// <summary>Moves a tank and slides it along walls and the edge of the world.</summary>
-    public void Move(Tank tank, double dx, double dy)
+    /// <summary>The obstacles that something at this spot can touch.</summary>
+    private Shape[] Near(double x, double y)
     {
-        double radius = tank.Radius;
-        double x = tank.X + dx, y = tank.Y + dy;
-        foreach (ref readonly var obstacle in _obstacles.AsSpan())
+        int column = Math.Clamp((int)(x / CellSize), 0, _cells - 1), row = Math.Clamp((int)(y / CellSize), 0, _cells - 1);
+        return _near[row * _cells + column];
+    }
+
+    // --- Shooting ---
+
+    /// <summary>True when a shot hits something here, or leaves the world.</summary>
+    public bool StopsShot(double x, double y)
+    {
+        if (x < ShotRadius || y < ShotRadius || x > Size - ShotRadius || y > Size - ShotRadius) return true;
+        foreach (ref readonly var shape in Near(x, y).AsSpan())
         {
-            PushOut(obstacle, ref x, ref y, radius);
+            if (shape.StopsShots && shape.Overlaps(x, y, ShotRadius)) return true;
         }
-        tank.X = Math.Clamp(x, radius, Size - radius);
-        tank.Y = Math.Clamp(y, radius, Size - radius);
+        return false;
+    }
+
+    /// <summary>The direction in which a shot bounces off whatever stops it on the way from one point to the other.</summary>
+    public double Bounce(double fromX, double fromY, double toX, double toY)
+    {
+        double angle = Math.Atan2(toY - fromY, toX - fromX);
+        foreach (ref readonly var shape in _tall.AsSpan())
+        {
+            if (!shape.IsRound || !shape.Overlaps(toX, toY, ShotRadius)) continue;
+            double normal = Math.Atan2(toY - shape.Top, toX - shape.Left);
+            return 2 * normal + Math.PI - angle;
+        }
+
+        bool flipX = StopsShot(toX, fromY), flipY = StopsShot(fromX, toY);
+        if (!flipX && !flipY) flipX = flipY = true; // exactly on a corner
+        return Math.Atan2(Math.Sin(angle) * (flipY ? -1 : 1), Math.Cos(angle) * (flipX ? -1 : 1));
     }
 
     public bool HasLineOfSight(double x1, double y1, double x2, double y2)
     {
-        foreach (ref readonly var obstacle in _obstacles.AsSpan())
+        double left = Math.Min(x1, x2), right = Math.Max(x1, x2), top = Math.Min(y1, y2), bottom = Math.Max(y1, y2);
+        foreach (ref readonly var shape in _tall.AsSpan())
         {
-            if (Intersects(obstacle, x1, y1, x2, y2)) return false;
+            if (shape.IsNearBox(left, top, right, bottom, 0) && shape.Intersects(x1, y1, x2, y2)) return false;
         }
         return true;
     }
 
-    private static bool Overlaps(in Obstacle o, double x, double y, double radius)
+    /// <summary>An obstacle prepared for the calculations: everything within a distance of a box. For a round obstacle
+    /// the box is only its centre and the distance its radius, for any other one it is the other way around.</summary>
+    private readonly struct Shape(Obstacle obstacle)
     {
-        double dx = x - Math.Clamp(x, o.X, o.X + o.Width);
-        double dy = y - Math.Clamp(y, o.Y, o.Y + o.Height);
-        return dx * dx + dy * dy < radius * radius;
-    }
+        private readonly double _radius = obstacle.IsRound ? obstacle.Width / 2 : 0;
+        private readonly double _right = obstacle.X + obstacle.Width - (obstacle.IsRound ? obstacle.Width / 2 : 0);
+        private readonly double _bottom = obstacle.Y + obstacle.Height - (obstacle.IsRound ? obstacle.Height / 2 : 0);
 
-    private static bool IsCloserThan(Obstacle a, Obstacle b, double gap) =>
-        a.X < b.X + b.Width + gap && b.X < a.X + a.Width + gap &&
-        a.Y < b.Y + b.Height + gap && b.Y < a.Y + a.Height + gap;
+        public readonly double Left = obstacle.X + (obstacle.IsRound ? obstacle.Width / 2 : 0);
+        public readonly double Top = obstacle.Y + (obstacle.IsRound ? obstacle.Height / 2 : 0);
+        public readonly bool IsRound = obstacle.IsRound;
+        public readonly bool StopsShots = obstacle.StopsShots;
 
-    private static void PushOut(in Obstacle o, ref double x, ref double y, double radius)
-    {
-        if (!Overlaps(o, x, y, radius)) return;
-
-        double nearestX = Math.Clamp(x, o.X, o.X + o.Width);
-        double nearestY = Math.Clamp(y, o.Y, o.Y + o.Height);
-        double dx = x - nearestX, dy = y - nearestY;
-        double distance = Math.Sqrt(dx * dx + dy * dy);
-
-        if (distance > 0.001)
+        /// <summary>A quick test on the square around the obstacle.</summary>
+        public bool IsNearBox(double left, double top, double right, double bottom, double distance)
         {
-            x = nearestX + dx / distance * radius;
-            y = nearestY + dy / distance * radius;
-            return;
+            double reach = _radius + distance;
+            return Left - reach <= right && _right + reach >= left && Top - reach <= bottom && _bottom + reach >= top;
         }
 
-        // The centre is inside the wall: leave through the nearest side.
-        double left = x - o.X, right = o.X + o.Width - x, top = y - o.Y, bottom = o.Y + o.Height - y;
-        double nearest = Math.Min(Math.Min(left, right), Math.Min(top, bottom));
-        if (nearest == left) x = o.X - radius;
-        else if (nearest == right) x = o.X + o.Width + radius;
-        else if (nearest == top) y = o.Y - radius;
-        else y = o.Y + o.Height + radius;
-    }
+        public bool Overlaps(double x, double y, double radius)
+        {
+            double reach = radius + _radius;
+            double dx = x < Left ? Left - x : x > _right ? x - _right : 0;
+            if (dx >= reach) return false;
+            double dy = y < Top ? Top - y : y > _bottom ? y - _bottom : 0;
+            return dx * dx + dy * dy < reach * reach;
+        }
 
-    /// <summary>Slab test of a line segment against a wall.</summary>
-    private static bool Intersects(in Obstacle o, double x1, double y1, double x2, double y2)
-    {
-        double enter = 0, leave = 1;
-        return Clip(x1, x2 - x1, o.X, o.X + o.Width, ref enter, ref leave)
-            && Clip(y1, y2 - y1, o.Y, o.Y + o.Height, ref enter, ref leave);
-    }
+        /// <summary>Moves a circle that overlaps to the nearest spot where it only touches.</summary>
+        public void PushOut(ref double x, ref double y, double radius)
+        {
+            double reach = radius + _radius;
+            double nearestX = Math.Clamp(x, Left, _right), nearestY = Math.Clamp(y, Top, _bottom);
+            double dx = x - nearestX, dy = y - nearestY;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
 
-    private static bool Clip(double start, double delta, double min, double max, ref double enter, ref double leave)
-    {
-        if (Math.Abs(delta) < 1e-9) return start >= min && start <= max;
-        double t1 = (min - start) / delta, t2 = (max - start) / delta;
-        enter = Math.Max(enter, Math.Min(t1, t2));
-        leave = Math.Min(leave, Math.Max(t1, t2));
-        return enter <= leave;
+            if (distance > 0.001)
+            {
+                x = nearestX + dx / distance * reach;
+                y = nearestY + dy / distance * reach;
+                return;
+            }
+
+            // The centre is inside the box: leave through the nearest side
+            double left = x - Left, right = _right - x, top = y - Top, bottom = _bottom - y;
+            double nearest = Math.Min(Math.Min(left, right), Math.Min(top, bottom));
+            if (nearest == left) x = Left - reach;
+            else if (nearest == right) x = _right + reach;
+            else if (nearest == top) y = Top - reach;
+            else y = _bottom + reach;
+        }
+
+        /// <summary>True when the line between two points touches the obstacle.</summary>
+        public bool Intersects(double x1, double y1, double x2, double y2)
+        {
+            double dx = x2 - x1, dy = y2 - y1;
+            if (!IsRound)
+            {
+                double enter = 0, leave = 1;
+                return Clip(x1, dx, Left, _right, ref enter, ref leave) && Clip(y1, dy, Top, _bottom, ref enter, ref leave);
+            }
+
+            double length = dx * dx + dy * dy;
+            double nearest = length < 1e-9 ? 0 : Math.Clamp(((Left - x1) * dx + (Top - y1) * dy) / length, 0, 1);
+            return Overlaps(x1 + nearest * dx, y1 + nearest * dy, 0);
+        }
+
+        private static bool Clip(double start, double delta, double min, double max, ref double enter, ref double leave)
+        {
+            if (Math.Abs(delta) < 1e-9) return start >= min && start <= max;
+            double t1 = (min - start) / delta, t2 = (max - start) / delta;
+            enter = Math.Max(enter, Math.Min(t1, t2));
+            leave = Math.Min(leave, Math.Max(t1, t2));
+            return enter <= leave;
+        }
     }
 }

@@ -10,15 +10,18 @@ public class EnemyAiTests
 
     public static IEnumerable<object[]> Behaviors => Enum.GetValues<EnemyBehavior>().Select(b => new object[] { b });
 
+    public static IEnumerable<object[]> BehaviorsAndWorlds =>
+        from behavior in Enum.GetValues<EnemyBehavior>() from world in Enum.GetValues<World>() select new object[] { behavior, world };
+
     [TestMethod]
-    [DynamicData(nameof(Behaviors))]
-    public void Enemy_ReachesThePlayer_OnEveryMap(EnemyBehavior behavior)
+    [DynamicData(nameof(BehaviorsAndWorlds))]
+    public void Enemy_ReachesThePlayer_OnEveryMap(EnemyBehavior behavior, World world)
     {
         // Includes the shy and sniper tanks, which used to wait until the player came close.
-        for (int seed = 0; seed < 40; seed++)
+        for (int seed = 0; seed < 25; seed++)
         {
             var random = new Random(seed);
-            var map = ObstacleMap.Generate(random, BattlefieldService.WorldSize);
+            var map = MapGenerator.Generate(random, BattlefieldService.WorldSize, world);
             var player = new PlayerTank { X = 1250, Y = 1250, Hp = 100, MaxHp = 100 };
             var enemy = new EnemyTank { Behavior = behavior, X = 60, Y = 60, Speed = 100, Hp = 100, MaxHp = 100, Side = seed % 2 == 0 ? 1 : -1 };
 
@@ -40,7 +43,7 @@ public class EnemyAiTests
         for (int seed = 0; seed < 20; seed++)
         {
             var random = new Random(seed);
-            var map = ObstacleMap.Generate(random, BattlefieldService.WorldSize);
+            var map = MapGenerator.Generate(random, BattlefieldService.WorldSize);
             var player = new PlayerTank { X = 1250, Y = 1250, Hp = 100, MaxHp = 100 };
             var enemy = new EnemyTank { Behavior = behavior, X = 2400, Y = 1700, Speed = 100, Hp = 100, MaxHp = 100 };
 

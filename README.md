@@ -25,12 +25,12 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
   - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
   - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
   - The **heavy tank** (from wave 6) is only vulnerable from behind. It turns slowly, so drive around it. Missiles and airstrikes go through its armor.
-- There are four **worlds**. Choose where you start; after every boss you go to the next one.
-  - Grassland: nothing special.
-  - Desert: soft sand slows every tank down.
-  - Snow: tanks slide.
-  - Night: you only see what is lit, and your headlight follows your barrel.
-- Walls stop shots, so use them as cover.
+- There are four **worlds**, and every game has a new map. Choose where you start; after every boss you go to the next one.
+  - Grassland: farms with fields, a village, ponds, trees and hedges.
+  - Desert: oases with palms, rocks and cactuses. Soft sand slows every tank down.
+  - Snow: tanks slide, most of all on the frozen lakes. There are igloos, blocks of ice and holes with drifting ice floes.
+  - Night: you only see what is lit, such as the houses of the villages. Your headlight follows your barrel.
+- Buildings, trees, rocks and walls stop shots, so use them as cover. Water only stops tanks: you can shoot across it.
 - Power-ups: repair, shield, rapid fire, speed, missiles, an attack drone and an airstrike.
 - **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more, up to six.
 - **The attack drone** circles around you for 15 seconds and shoots at enemies nearby.
@@ -62,12 +62,14 @@ Games/
 │   ├── EnemyAi.cs                # How enemies drive, aim and fire
 │   ├── BossAi.cs                 # The special attacks of a boss
 │   ├── DroneAi.cs                # The attack drone
-│   ├── ObstacleMap.cs            # Walls and ground: generation, collisions, line of sight, sand and snow
+│   ├── MapGenerator.cs           # Makes a new map out of farms, villages, oases, lakes and so on
+│   ├── ObstacleMap.cs            # How tanks and shots move across a map: collisions, line of sight, sand and ice
 │   ├── PlayerProgression.cs      # XP and levels
 │   └── PlayerProgressStore.cs    # Saves progress in local storage
 ├── Models/Tanks/                 # Tanks, kinds of enemies, upgrades, shots, input and the state of a frame
 └── wwwroot/
-    ├── js/tanks/                 # game.js (loop), input.js, renderer.js, shapes.js, worlds.js, audio.js
+    ├── js/tanks/                 # game.js (loop), input.js, audio.js, renderer.js and what it draws:
+    │                             #   shapes.js (tanks), scenery.js and props.js (the map), worlds.js (colours)
     ├── js/pwa.js                 # Registers the service worker and offers updates
     └── service-worker.published.js
 Games.Tests/                      # Unit tests

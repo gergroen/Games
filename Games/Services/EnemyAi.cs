@@ -131,12 +131,13 @@ public static class EnemyAi
 
         double speed = enemy.EffectiveSpeed * Math.Min(1, magnitude);
         double startX = enemy.X, startY = enemy.Y;
+        bool isFree = false;
 
         if (enemy.Heading is double angle)
         {
             enemy.Angle = RotateTowards(enemy.Angle, angle, type.TurnSpeed * dt);
             if (type.IsSluggish) speed *= Math.Max(0, Math.Cos(AngleDifference(enemy.Angle, angle)));
-            map.Drive(enemy, Math.Cos(angle) * speed, Math.Sin(angle) * speed, dt);
+            isFree = map.Drive(enemy, Math.Cos(angle) * speed, Math.Sin(angle) * speed, dt);
         }
         else
         {
@@ -145,7 +146,7 @@ public static class EnemyAi
         double step = speed * dt;
 
         double moved = Math.Sqrt(Math.Pow(enemy.X - startX, 2) + Math.Pow(enemy.Y - startY, 2));
-        enemy.StuckTime = moved < step * 0.25 ? enemy.StuckTime + dt : 0;
+        enemy.StuckTime = !isFree && moved < step * 0.25 ? enemy.StuckTime + dt : 0; // on ice it can also be slow without being stuck
         if (enemy.StuckTime > 0.3)
         {
             enemy.Side = -enemy.Side;

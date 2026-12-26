@@ -1,25 +1,44 @@
 // How every world looks.
 
+const GRASS = {
+  tree: 'Oak',
+  rock: { side: '#5c5b54', top: '#87867c', light: '#a5a499', line: 'rgba(40,40,34,0.45)', edge: '#3a3a34' },
+  water: { bank: '#5a5232', shallow: '#4f8f9f', deep: '#2f6484' },
+  road: { edge: '#64583a', middle: '#85754e', stone: '#a5966e' },
+  house: { front: '#d9cbae', roofs: [['#b0503f', '#8a3a2d'], ['#6d7a88', '#525d69'], ['#9a6a45', '#784f31'], ['#bb9a58', '#977a41']] }
+};
 const GRASS_WALL = { side: '#5d564a', top: '#8d8473', line: 'rgba(60,54,44,0.55)', edge: '#3c362c' };
 const DARK_SHOTS = { Player: ['#fff0a8', 'rgba(255,230,120,0.4)'], Enemy: ['#ff9a70', 'rgba(255,120,80,0.4)'] };
 const LIGHT_SHOTS = { Player: ['#1d5fb4', 'rgba(29,95,180,0.35)'], Enemy: ['#c8200c', 'rgba(200,32,12,0.35)'] };
 
 export const WORLDS = {
   Grassland: {
+    ...GRASS,
     ground: '#46532f', specks: ['rgba(98,116,62,0.35)', 'rgba(38,46,26,0.3)'],
     outside: '#1b2016', track: '#1e2417', wall: GRASS_WALL, shots: DARK_SHOTS
   },
   Desert: {
     ground: '#bf9c63', specks: ['rgba(232,202,146,0.45)', 'rgba(128,96,54,0.25)'],
     outside: '#4a3a22', track: '#6b4f2a', shots: LIGHT_SHOTS,
-    wall: { side: '#7d4f2e', top: '#b87c4c', line: 'rgba(96,58,32,0.6)', edge: '#5e3a20' }
+    wall: { side: '#7d4f2e', top: '#b87c4c', line: 'rgba(96,58,32,0.6)', edge: '#5e3a20' },
+    tree: 'Palm',
+    rock: { side: '#8a5532', top: '#b97b4b', light: '#d49b66', line: 'rgba(84,46,20,0.5)', edge: '#5e3a20' },
+    water: { bank: '#8f7a42', shallow: '#5cc3b4', deep: '#23879a' },
+    road: { edge: '#a8834f', middle: '#cfac73', stone: '#93703f' },
+    house: { front: '#b98d57', isFlat: true }
   },
   Snow: {
     ground: '#d3dde4', specks: ['rgba(255,255,255,0.8)', 'rgba(140,165,186,0.25)'],
     outside: '#8397a6', track: '#74899a', shots: LIGHT_SHOTS, hasSnowfall: true,
-    wall: { side: '#59656f', top: '#f3f8fb', line: 'rgba(140,162,180,0.55)', edge: '#46525c' }
+    wall: { side: '#59656f', top: '#f3f8fb', line: 'rgba(140,162,180,0.55)', edge: '#46525c' },
+    tree: 'Pine',
+    rock: { side: '#66737e', top: '#8d9aa5', light: '#f1f6fa', cap: 0.9, line: 'rgba(50,62,72,0.45)', edge: '#46525c' },
+    water: { bank: '#f4f9fc', shallow: '#4f93b3', deep: '#1f5577' },
+    road: { edge: '#b3c1cc', middle: '#c3ced7', stone: '#98a8b5' },
+    house: { front: '#7a5236', hasSnow: true, roofs: [['#7a4a34', '#5e3626'], ['#56636f', '#404b55']] }
   },
   Night: {
+    ...GRASS,
     ground: '#3c4a33', specks: ['rgba(98,116,72,0.3)', 'rgba(26,34,24,0.35)'],
     outside: '#0a0d0a', track: '#171c13', wall: GRASS_WALL, shots: DARK_SHOTS, isDark: true
   }
@@ -42,24 +61,6 @@ export const createGroundTile = world => createCanvas(256, (ctx, size) => {
     ctx.fillStyle = world.specks[i % 2];
     const length = random(2, 7);
     ctx.fillRect(random(0, size - length), random(0, size - 3), length, random(1, 3));
-  }
-});
-
-/** A pit of soft sand, with ripples. */
-export const createSandSprite = () => createCanvas(256, (ctx, size) => {
-  const half = size / 2;
-  const shade = ctx.createRadialGradient(half, half, half * 0.2, half, half, half);
-  shade.addColorStop(0, 'rgba(120,82,36,0.6)');
-  shade.addColorStop(0.85, 'rgba(140,100,50,0.45)');
-  shade.addColorStop(1, 'rgba(140,100,50,0)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, size, size);
-  ctx.lineWidth = 3;
-  for (let radius = 22; radius < half - 12; radius += 20) {
-    ctx.strokeStyle = 'rgba(92,60,24,0.35)';
-    ctx.beginPath();
-    ctx.arc(half, half, radius, 0, Math.PI * 2);
-    ctx.stroke();
   }
 });
 

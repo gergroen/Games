@@ -28,4 +28,4 @@ public sealed record MineView(double X, double Y, bool Armed);
 public sealed record PowerUpView(double X, double Y, PowerUpType Type, double RemainingTime);
 
 /// <summary>The static part of the battlefield; only sent when a new map is generated.</summary>
-public sealed record MapState(int Id, double Size, World World, IReadOnlyList<Obstacle> Obstacles, IReadOnlyList<SandPit> SandPits);
+public sealed record MapState(int Id, double Size, World World, IReadOnlyList<Obstacle> Obstacles, IReadOnlyList<GroundPatch> Ground);
