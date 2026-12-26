@@ -1,6 +1,8 @@
 @page "/"
 @page "/tanks"
 @using Games.Models.Tanks
+@using Games.Services
+@using Games.Shared
 
 <PageTitle>Tank Battle</PageTitle>
 
@@ -43,7 +45,11 @@
 
         <div class="hud-status">
             <div id="hudScore">@_hud.Score</div>
-            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
+            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : _hud.BossPercent > 0 ? $"Wave {_hud.Wave} · Boss" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
+            @if (_hud.BossPercent > 0)
+            {
+                <div class="hud-bar boss" role="img" aria-label="Boss health @_hud.BossPercent%"><span style="width:@(_hud.BossPercent)%"></span></div>
+            }
         </div>
 
         <div class="hud-buttons">
@@ -73,7 +79,13 @@
     </div>
 
     <canvas id="radarCanvas" aria-hidden="true"></canvas>
-    <div class="banner" role="status">@(_hud.Phase == GamePhase.Playing ? _hud.Banner : "")</div>
+    <div class="banner" role="status">
+        @if (_hud.Phase == GamePhase.Playing)
+        {
+            @_hud.Banner
+            <small>@_hud.BannerHint</small>
+        }
+    </div>
 
     <div class="sticks" aria-hidden="true">
         <div class="stick" data-stick="move"><div class="knob"></div></div>
@@ -87,7 +99,7 @@
     @if (_hud.Phase != GamePhase.Playing)
     {
         <div class="overlay">
-            <div class="panel">
+            <div class="panel @(_hud.Phase == GamePhase.Upgrading ? "wide" : "")">
                 @switch (_hud.Phase)
                 {
                     case GamePhase.Ready:
@@ -106,15 +118,40 @@
                         {
                             <p class="best">Best score @_progress.HighScore · best wave @_progress.BestWave</p>
                         }
+                        @WorldPicker
                         <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
                         <a href="about">About</a>
                         break;
 
                     case GamePhase.Paused:
                         <h1>Paused</h1>
+                        <p class="owned">@OwnedUpgrades</p>
                         <button type="button" class="primary" @onclick="StartOrResume">Resume</button>
                         <button type="button" @onclick="StartNewGame">Restart</button>
                         <a href="about">About</a>
+                        break;
+
+                    case GamePhase.Upgrading:
+                        <h1>@(Waves.IsBossWave(_hud.Wave) ? "Boss defeated" : $"Wave {_hud.Wave} cleared")</h1>
+                        <p>@(Battlefield.UpgradesLeft > 1 ? "Your reward: choose two upgrades" : "Choose an upgrade")</p>
+                        <div class="upgrades">
+                            @for (int i = 0; i < Battlefield.UpgradeChoices.Count; i++)
+                            {
+                                int index = i;
+                                var upgrade = Battlefield.UpgradeChoices[i];
+                                int level = Battlefield.Player.UpgradeLevel(upgrade.Type);
+                                <button type="button" class="upgrade" disabled="@(!_hud.CanChoose)" @onclick="() => ChooseUpgrade(index)">
+                                    <UpgradeIcon Type="upgrade.Type" />
+                                    <b>@upgrade.Name</b>
+                                    <span>@upgrade.Description</span>
+                                    @if (level > 0)
+                                    {
+                                        <small>Level @(level + 1) of @upgrade.MaxLevel</small>
+                                    }
+                                </button>
+                            }
+                        </div>
+                        <p class="hint for-keyboard">Click a card or press 1, 2 or 3</p>
                         break;
 
                     case GamePhase.GameOver:
@@ -130,6 +167,8 @@
                                 <text>Best score @_progress.HighScore</text>
                             }
                         </p>
+                        <p class="owned">@OwnedUpgrades</p>
+                        @WorldPicker
                         <button type="button" class="primary" disabled="@(!_hud.CanRestart)" @onclick="StartOrResume">Play again</button>
                         break;
                 }
@@ -137,3 +176,13 @@
         </div>
     }
 </div>
+
+@code {
+    private RenderFragment WorldPicker =>
+        @<div class="worlds" role="group" aria-label="World">
+            @foreach (var world in Enum.GetValues<World>())
+            {
+                <button type="button" class="world @world.ToString().ToLowerInvariant()" aria-pressed="@(Battlefield.StartWorld == world ? "true" : "false")" @onclick="() => SelectWorld(world)">@world</button>
+            }
+        </div>;
+}

@@ -35,6 +35,13 @@ export function play(type, volume = 1) {
     case 'MissileFire': burst(0.35, 0.4 * volume, 1400); tone('sawtooth', 120, 420, 0.3, 0.14 * volume); break;
     case 'DroneFire': tone('triangle', 900, 500, 0.06, 0.1 * volume); break;
     case 'Explosion': burst(0.4, 0.6 * volume, 450); tone('sine', 110, 30, 0.4, 0.5 * volume); break;
+    case 'MineLaid': tone('sine', 320, 170, 0.12, 0.14 * volume); break;
+    case 'ArmorHit': tone('triangle', 2100, 1500, 0.08, 0.16 * volume); break;
+    case 'BossStart': melody('sawtooth', [110, 104, 98, 73], 0.22, 0.16); break;
+    case 'BossWarning': tone('sawtooth', 180, 520, 0.7, 0.14 * volume); break;
+    case 'Reinforcement': tone('square', 330, 660, 0.18, 0.08 * volume); break;
+    case 'BossKill': burst(0.4, 0.8 * volume, 420); tone('sawtooth', 190, 25, 1.2, 0.5 * volume); break;
+    case 'UpgradeChosen': melody('triangle', [440, 587, 880], 0.07, 0.2); break;
     case 'Hit': burst(0.1, 0.25 * volume, 1800); break;
     case 'WallHit': burst(0.06, 0.12 * volume, 900); break;
     case 'PlayerHit': burst(0.2, 0.45 * volume, 700); tone('sawtooth', 160, 60, 0.2, 0.25 * volume); break;

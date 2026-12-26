@@ -22,14 +22,14 @@ public class EnemyAiTests
             var player = new PlayerTank { X = 1250, Y = 1250, Hp = 100, MaxHp = 100 };
             var enemy = new EnemyTank { Behavior = behavior, X = 60, Y = 60, Speed = 100, Hp = 100, MaxHp = 100, Side = seed % 2 == 0 ? 1 : -1 };
 
-            bool fired = false;
-            for (double time = 0; time < 45 && !fired; time += FrameTime)
+            var action = EnemyAction.None;
+            for (double time = 0; time < 45 && action == EnemyAction.None; time += FrameTime)
             {
-                fired = EnemyAi.Update(enemy, player, map, random, FrameTime);
-                Assert.IsTrue(map.IsFree(enemy.X, enemy.Y, BattlefieldService.TankRadius - 0.1), $"Inside a wall on map {seed}");
+                action = EnemyAi.Update(enemy, player, map, random, FrameTime);
+                Assert.IsTrue(map.IsFree(enemy.X, enemy.Y, enemy.Radius - 0.1), $"Inside a wall on map {seed}");
             }
 
-            Assert.IsTrue(fired, $"{behavior} never got to shoot on map {seed}; stopped at {enemy.X:F0}, {enemy.Y:F0}");
+            Assert.AreNotEqual(EnemyAction.None, action, $"{behavior} never got to attack on map {seed}; stopped at {enemy.X:F0}, {enemy.Y:F0}");
         }
     }
 
@@ -47,7 +47,7 @@ public class EnemyAiTests
             for (double time = 0; time < 30; time += FrameTime)
             {
                 bool inSight = map.HasLineOfSight(enemy.X, enemy.Y, player.X, player.Y);
-                if (!EnemyAi.Update(enemy, player, map, random, FrameTime)) continue;
+                if (EnemyAi.Update(enemy, player, map, random, FrameTime) != EnemyAction.Fire) continue;
                 double distance = Math.Sqrt(Math.Pow(enemy.X - player.X, 2) + Math.Pow(enemy.Y - player.Y, 2));
                 Assert.IsLessThanOrEqualTo(EnemyAi.EngagementRange(behavior) + 5, distance);
                 Assert.IsTrue(inSight, $"Shot through a wall on map {seed}");
@@ -62,7 +62,7 @@ public class EnemyAiTests
         var player = new PlayerTank { X = 1250, Y = 1250, Hp = 100, MaxHp = 100 };
         var enemy = new EnemyTank { X = 1000, Y = 1250, Hp = 100, MaxHp = 100, Speed = 0 };
 
-        for (int i = 0; i < 600; i++) Assert.IsFalse(EnemyAi.Update(enemy, player, map, new Random(1), FrameTime));
+        for (int i = 0; i < 600; i++) Assert.AreEqual(EnemyAction.None, EnemyAi.Update(enemy, player, map, new Random(1), FrameTime));
     }
 
     [TestMethod]

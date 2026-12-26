@@ -6,16 +6,26 @@ namespace Games.Models.Tanks;
 public enum Team { Player, Enemy }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EnemyBehavior>))]
-public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker }
+public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker, Kamikaze, MineLayer, Heavy, Boss }
+
+/// <summary>Where the battle takes place. Every world has its own look and its own effect on the battle.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<World>))]
+public enum World { Grassland, Desert, Snow, Night }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PowerUpType>))]
 public enum PowerUpType { Health, Shield, FirePower, Speed, Missiles, Drone }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GamePhase>))]
-public enum GamePhase { Ready, Playing, Paused, GameOver }
+public enum GamePhase { Ready, Playing, Paused, Upgrading, GameOver }
 
 [JsonConverter(typeof(JsonStringEnumConverter<GameEventType>))]
-public enum GameEventType { PlayerFire, EnemyFire, MissileFire, DroneFire, Hit, WallHit, Explosion, Kill, PlayerHit, PowerUp, WaveStart, WaveCleared, LevelUp, GameOver }
+public enum GameEventType
+{
+    PlayerFire, EnemyFire, MissileFire, DroneFire, MineLaid,
+    Hit, ArmorHit, WallHit, Explosion, Kill, PlayerHit,
+    PowerUp, UpgradeChosen, LevelUp,
+    WaveStart, WaveCleared, BossStart, BossWarning, Reinforcement, BossKill, GameOver
+}
 
 /// <summary>Something that happened during a frame and that the renderer or the audio reacts to.</summary>
 public readonly record struct GameEvent(GameEventType Type, double X, double Y);
@@ -27,8 +37,13 @@ public readonly record struct PlayerInput(double MoveX, double MoveY, double Aim
 /// <summary>A solid wall. X and Y are the top-left corner.</summary>
 public readonly record struct Obstacle(double X, double Y, double Width, double Height);
 
+/// <summary>A round patch of soft sand that slows tanks down.</summary>
+public readonly record struct SandPit(double X, double Y, double Radius);
+
 public abstract class Tank
 {
+    public const double DefaultRadius = 18;
+
     /// <summary>A badly damaged tank still drives at this share of its speed.</summary>
     public const double MinSpeedFactor = 0.6;
 
@@ -41,7 +56,12 @@ public abstract class Tank
     public int Hp { get; set; }
     public int MaxHp { get; set; }
 
+    // How fast it really moves; on snow this lags behind what the driver wants
+    public double VelocityX { get; set; }
+    public double VelocityY { get; set; }
+
     public bool IsAlive => Hp > 0;
+    public virtual double Radius => DefaultRadius;
 
     public virtual double EffectiveSpeed =>
         Speed * (MinSpeedFactor + (1 - MinSpeedFactor) * Math.Clamp((double)Hp / MaxHp, 0, 1));
@@ -49,6 +69,8 @@ public abstract class Tank
 
 public class PlayerTank : Tank
 {
+    private readonly int[] _upgrades = new int[Upgrade.All.Count];
+
     public int Xp { get; set; }
     public int Level { get; set; } = 1;
     public double FireInterval { get; set; }
@@ -61,13 +83,35 @@ public class PlayerTank : Tank
     public double FirePowerTime { get; set; }
     public double SpeedBoostTime { get; set; }
 
-    public override double EffectiveSpeed => base.EffectiveSpeed * (SpeedBoostTime > 0 ? 1.5 : 1);
-    public double EffectiveFireInterval => FirePowerTime > 0 ? FireInterval * 0.5 : FireInterval;
+    public int UpgradeLevel(UpgradeType type) => _upgrades[(int)type];
+    public void AddUpgrade(UpgradeType type) => _upgrades[(int)type]++;
+
+    public override double EffectiveSpeed =>
+        base.EffectiveSpeed * (SpeedBoostTime > 0 ? 1.5 : 1) * (1 + 0.1 * UpgradeLevel(UpgradeType.Engine));
+
+    public double EffectiveFireInterval =>
+        FireInterval * (FirePowerTime > 0 ? 0.5 : 1) * Math.Pow(0.87, UpgradeLevel(UpgradeType.FastLoader));
+
+    /// <summary>The damage of one shell; with a double barrel two of them are fired at once.</summary>
+    public int ShellDamage
+    {
+        get
+        {
+            double damage = Projectile.DefaultDamage + 3 * UpgradeLevel(UpgradeType.HeavyShells);
+            return (int)Math.Round(UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? damage * 0.7 : damage);
+        }
+    }
+
+    /// <summary>What is left of the damage of a hit after the armor and the shield.</summary>
+    public int DamageTaken(int damage) => Math.Max(1, (int)Math.Round(
+        damage * (ShieldTime > 0 ? 0.5 : 1) * Math.Pow(0.8, UpgradeLevel(UpgradeType.Armor)), MidpointRounding.AwayFromZero));
 }
 
 public class EnemyTank : Tank
 {
     public EnemyBehavior Behavior { get; set; }
+    public EnemyType Type => EnemyType.Of(Behavior);
+    public override double Radius => Type.Radius;
 
     /// <summary>1 or -1: the side this tank strafes to and prefers when it drives around a wall.</summary>
     public int Side { get; set; } = 1;
@@ -83,22 +127,48 @@ public class EnemyTank : Tank
 
     /// <summary>Time until it looks for a new heading.</summary>
     public double SteerTimer { get; set; }
+
+    /// <summary>Time until the next special attack of a boss, or the next mine of a minelayer.</summary>
+    public double AttackTimer { get; set; } = 3;
+    public int AttackCount { get; set; }
+
+    /// <summary>A boss shows that a special attack is coming.</summary>
+    public bool IsWarning { get; set; }
 }
 
 public class Projectile
 {
+    public const int DefaultDamage = 10;
+
     public double X { get; set; }
     public double Y { get; set; }
     public double Angle { get; set; }
     public double Speed { get; set; }
     public double RemainingRange { get; set; }
     public Team OwnerTeam { get; set; }
-    public int Damage { get; set; } = 10;
+    public int Damage { get; set; } = DefaultDamage;
+
+    /// <summary>How many times it can still bounce off a wall.</summary>
+    public int Bounces { get; set; }
 
     /// <summary>A missile steers towards its target and explodes.</summary>
     public bool IsMissile { get; set; }
-    public EnemyTank? Target { get; set; }
+    public Tank? Target { get; set; }
+    public double TurnSpeed { get; set; } // radians per second
     public bool IsSpent { get; set; }
+}
+
+/// <summary>A mine on the ground. It goes off when the player comes close or shoots at it.</summary>
+public class Mine
+{
+    public const double ArmTime = 0.8;
+
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Age { get; set; }
+    public bool IsSpent { get; set; }
+
+    public bool IsArmed => Age >= ArmTime;
 }
 
 /// <summary>The attack drone that temporarily helps the player.</summary>

@@ -69,6 +69,14 @@
     background: #2f6fa8;
 }
 
+.tank-game .hud-bar.boss {
+    height: .6rem;
+    margin: .2rem 0 .15rem;
+    background: rgba(255, 255, 255, .2);
+}
+
+.tank-game .hud-bar.boss span { background: #e5484d; }
+
 .tank-game .hud-bar b {
     position: relative;
     padding-left: .5rem;
@@ -148,7 +156,7 @@
     height: 8.5rem;
     border: 1px solid rgba(255, 255, 255, .25);
     border-radius: .5rem;
-    background: rgba(0, 0, 0, .55);
+    background: rgba(0, 0, 0, .65);
     pointer-events: none;
 }
 
@@ -159,8 +167,15 @@
     font-size: clamp(1.6rem, 6vmin, 3rem);
     font-weight: 800;
     text-align: center;
-    text-shadow: 0 2px 8px #000;
+    text-shadow: 0 0 3px #000, 0 2px 8px #000;
     pointer-events: none;
+}
+
+.tank-game .banner small {
+    display: block;
+    padding: 0 1rem;
+    font-size: clamp(1rem, 3vmin, 1.3rem);
+    font-weight: 600;
 }
 
 /* Touch controls */
@@ -233,6 +248,7 @@
     place-items: center;
     padding: 1rem;
     overflow-y: auto;
+    touch-action: pan-y; /* a small screen has to scroll */
     background: rgba(10, 13, 7, .6);
 }
 
@@ -272,6 +288,58 @@
     font-weight: 700;
 }
 
+/* Choice of a world */
+.tank-game .worlds {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: .4rem;
+}
+
+.tank-game .panel .world {
+    padding: 1.7rem .1rem .3rem;
+    border: 2px solid rgba(255, 255, 255, .25);
+    background: linear-gradient(var(--ground) 1.5rem, transparent 1.5rem) no-repeat border-box;
+    font-size: .78rem;
+    font-weight: 600;
+}
+
+.tank-game .world.grassland { --ground: #5c6d3d; }
+.tank-game .world.desert { --ground: #c9a469; }
+.tank-game .world.snow { --ground: #e6eef3; }
+.tank-game .world.night { --ground: #0b1022; }
+.tank-game .world[aria-pressed="true"] { border-color: #ffe14d; }
+
+/* Choice of an upgrade */
+.tank-game .panel.wide { width: min(100%, 42rem); }
+.tank-game .panel .owned { font-size: .85rem; color: #b9d6f2; }
+.tank-game .panel .owned:empty { display: none; }
+.tank-game .panel .hint { font-size: .85rem; opacity: .75; }
+
+.tank-game .upgrades {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: .75rem;
+}
+
+.tank-game .panel .upgrade {
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    justify-items: center;
+    gap: .35rem;
+    padding: 1rem .75rem;
+    border-width: 2px;
+    background: rgba(255, 255, 255, .07);
+    font-weight: 400;
+    transition: opacity .2s;
+}
+
+.tank-game .panel .upgrade:hover:enabled,
+.tank-game .panel .upgrade:focus { border-color: #ffe14d; background: rgba(255, 255, 255, .13); }
+.tank-game .upgrade svg { width: 2.6rem; fill: none; stroke: #ffe14d; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tank-game .upgrade b { font-size: 1.05rem; }
+.tank-game .upgrade span { font-size: .88rem; line-height: 1.3; }
+.tank-game .upgrade small { color: #ffe14d; }
+
 .tank-game .panel button.primary { border-color: transparent; background: #3f8f2c; font-size: 1.1rem; }
 .tank-game .panel button.primary:hover { background: #357a25; }
 .tank-game .panel button:disabled { opacity: .5; }
@@ -289,6 +357,17 @@
     .tank-game .hud-buttons button { width: 2.25rem; height: 2.25rem; }
     .tank-game .hud-buttons { gap: .2rem; }
     .tank-game #radarCanvas { width: 6rem; height: 6rem; }
+
+    /* Cards below each other, with the icon on the left */
+    .tank-game .upgrades { grid-template-columns: 1fr; gap: .5rem; }
+    .tank-game .panel .upgrade {
+        grid-template: auto auto auto / 3rem 1fr;
+        justify-items: start;
+        align-content: center;
+        gap: .1rem .75rem;
+        text-align: left;
+    }
+    .tank-game .upgrade svg { grid-row: 1 / 4; align-self: center; }
 }
 
 @media (max-height: 480px) {
@@ -302,5 +381,11 @@
         right: calc(var(--edge) + .6rem + var(--stick) + .9rem);
         bottom: max(1.4rem, env(safe-area-inset-bottom));
     }
-    .tank-game .panel { padding: 1rem; gap: .5rem; }
+    .tank-game .overlay { padding: .5rem; }
+    .tank-game .panel { width: min(100%, 36rem); padding: .75rem 1rem; gap: .5rem; }
+    .tank-game .panel h1 { font-size: 1.5rem; }
+    .tank-game .panel .upgrade { padding: .6rem; }
+    .tank-game .panel button { padding: .5rem 1rem; }
+    .tank-game .panel .world { padding: 1.3rem .1rem .2rem; background-size: 100% 200%; background-position: 0 -.4rem; }
+    .tank-game .controls { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
 }

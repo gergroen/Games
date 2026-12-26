@@ -12,12 +12,24 @@
 | **Gamepad** | Left stick or D-pad | Right stick | Hold a trigger or A | Bumper |
 | **Touch** | Left stick | Right stick | Automatic while you aim | Rocket button |
 
+Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad and then `Enter` or A.
+
 `P` or `Esc` pauses, `M` switches the sound, `F` is fullscreen and `Enter` starts. On a gamepad, Start pauses and Select is fullscreen.
 
 ## The game
 
 - Every wave has more and stronger enemies. Between waves your tank is partly repaired.
-- There are six kinds of enemies, each with its own colour and behaviour. The first waves introduce them one by one.
+- After every wave you **choose one of three upgrades**, such as a double barrel, shells that bounce off walls or thicker armor. They last until the end of the game.
+- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes before each of these attacks. Beating it gives a full repair, all your missiles back and two upgrades.
+- There are six kinds of normal enemies, each with its own colour and behaviour, and three special ones:
+  - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
+  - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
+  - The **heavy tank** (from wave 6) is only vulnerable from behind. It turns slowly, so drive around it. Missiles go through its armor.
+- There are four **worlds**. Choose where you start; after every boss you go to the next one.
+  - Grassland: nothing special.
+  - Desert: soft sand slows every tank down.
+  - Snow: tanks slide.
+  - Night: you only see what is lit, and your headlight follows your barrel.
 - Walls stop shots, so use them as cover.
 - Power-ups: repair, shield, rapid fire, speed, missiles and an attack drone.
 - **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more, up to six.
@@ -42,15 +54,18 @@ dotnet format                  # required before committing
 Games/
 ├── Pages/Tanks.razor             # The page: HUD, menus and the bridge between JavaScript and .NET
 ├── Services/
-│   ├── BattlefieldService.cs     # The simulation: waves, shots, collisions, power-ups, score
+│   ├── BattlefieldService.cs     # The simulation: player, waves, upgrades, power-ups, score
+│   ├── BattlefieldService.Combat.cs  # Shots, missiles, mines, explosions and damage
+│   ├── Waves.cs                  # Which enemies a wave has
 │   ├── EnemyAi.cs                # How enemies drive, aim and fire
+│   ├── BossAi.cs                 # The special attacks of a boss
 │   ├── DroneAi.cs                # The attack drone
-│   ├── ObstacleMap.cs            # Walls: generation, collisions and line of sight
+│   ├── ObstacleMap.cs            # Walls and ground: generation, collisions, line of sight, sand and snow
 │   ├── PlayerProgression.cs      # XP and levels
 │   └── PlayerProgressStore.cs    # Saves progress in local storage
-├── Models/Tanks/                 # Tanks, shots, input and the state of a frame
+├── Models/Tanks/                 # Tanks, kinds of enemies, upgrades, shots, input and the state of a frame
 └── wwwroot/
-    ├── js/tanks/                 # game.js (loop), input.js, renderer.js, audio.js
+    ├── js/tanks/                 # game.js (loop), input.js, renderer.js, shapes.js, worlds.js, audio.js
     ├── js/pwa.js                 # Registers the service worker and offers updates
     └── service-worker.published.js
 Games.Tests/                      # Unit tests

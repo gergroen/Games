@@ -8,16 +8,21 @@ public sealed record FrameState(
     TankView[] Enemies,
     ShotView[] Shots,
     PowerUpView[] PowerUps,
+    MineView[] Mines,
     DroneView? Drone,
     GameEvent[] Events);
 
-public sealed record TankView(int Id, double X, double Y, double Angle, double BarrelAngle, int Hp, int MaxHp, string Kind, bool Shielded);
+public sealed record TankView(
+    int Id, double X, double Y, double Angle, double BarrelAngle, double Radius,
+    int Hp, int MaxHp, string Kind, bool Shielded, bool Warning);
 
 public sealed record ShotView(double X, double Y, double Angle, Team Team, bool Missile);
 
 public sealed record DroneView(double X, double Y, double Angle);
 
+public sealed record MineView(double X, double Y, bool Armed);
+
 public sealed record PowerUpView(double X, double Y, PowerUpType Type, double RemainingTime);
 
 /// <summary>The static part of the battlefield; only sent when a new map is generated.</summary>
-public sealed record MapState(int Id, double Size, IReadOnlyList<Obstacle> Obstacles);
+public sealed record MapState(int Id, double Size, World World, IReadOnlyList<Obstacle> Obstacles, IReadOnlyList<SandPit> SandPits);
