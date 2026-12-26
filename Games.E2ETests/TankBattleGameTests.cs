@@ -7,225 +7,181 @@ namespace Games.E2ETests;
 [TestCategory("RequiresBrowser")]
 public class TankBattleGameTests : BaseE2ETest
 {
-
     [TestMethod]
-    public async Task NavigateToTanks_ShouldDisplayBattlefield()
+    [DataRow("")]
+    [DataRow("tanks")]
+    public async Task Game_ShouldOpen_OnBothAddresses(string path)
     {
-        // Navigate to the Tank Battle page
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await OpenGame(path);
 
-        // Wait for Blazor to fully load
-        await WaitForBlazorToLoad();
-
-        // Verify page title
-        await Expect(Page).ToHaveTitleAsync("Games");
-
-        // Verify tank game container is visible
-        var tankContainer = Page.Locator(".tank-game-container");
-        await Expect(tankContainer).ToBeVisibleAsync();
-
-        // Verify canvas element exists
-        var canvas = Page.Locator("#tankCanvas");
-        await Expect(canvas).ToBeVisibleAsync();
+        await Expect(Page.Locator("#tankCanvas")).ToBeVisibleAsync();
+        await Expect(StartButton).ToHaveTextAsync("Start");
+        Assert.AreEqual("Ready", (await Frame()).GetProperty("phase").GetString());
     }
 
     [TestMethod]
-    public async Task HUD_ShouldDisplayPlayerHPAndEnemiesRemaining()
+    [DataRow("KeyD", "x", 1)]
+    [DataRow("ArrowLeft", "x", -1)]
+    [DataRow("KeyS", "y", 1)]
+    [DataRow("ArrowUp", "y", -1)]
+    public async Task Keyboard_ShouldDriveTheTank(string key, string axis, int direction)
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await StartGame();
+        var start = await PlayerValue(axis);
 
-        // Wait for the game to load
-        await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-
-        // Verify HUD is visible with game information
-        var hud = Page.Locator(".hud-hp");
-        await Expect(hud).ToBeVisibleAsync();
-
-        // Verify displays are present (player HP and enemies remaining count)
-        await Expect(Page.Locator("text=/Player.*HP/")).ToBeVisibleAsync();
-        await Expect(Page.Locator("text=/Enemies.*Remaining/")).ToBeVisibleAsync();
+        await Page.Keyboard.DownAsync(key);
+        await WaitForFrame($"(frame.player.{axis} - {start:F0}) * {direction} > 40");
+        await Page.Keyboard.UpAsync(key);
     }
 
     [TestMethod]
-    public async Task FireButton_ShouldBeClickableAndDisplayCorrectText()
+    public async Task Mouse_ShouldAim_AndKeepFiringWhileHeld()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await StartGame();
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
+        await Page.Mouse.MoveAsync(1000, 360); // straight to the right of the tank
+        await Page.Mouse.DownAsync();
+        await WaitForFrame("Math.abs(frame.player.barrelAngle) < 0.05 && frame.shots.filter(s => s.team === 'Player').length >= 2");
 
-        // Ensure tank game container is loaded first
-        var tankContainer = Page.Locator(".tank-game-container");
-        await Expect(tankContainer).ToBeVisibleAsync();
-
-        // Find the Fire button
-        var fireButton = Page.Locator("button:has-text('FIRE')");
-        await Expect(fireButton).ToBeVisibleAsync();
-        await Expect(fireButton).ToBeEnabledAsync();
-
-        // Click the Fire button
-        await fireButton.ClickAsync();
-
-        // Verify the game is still responsive
-        await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
+        await Page.Mouse.UpAsync();
+        await WaitForFrame("frame.shots.every(s => s.team !== 'Player')");
     }
 
     [TestMethod]
-    public async Task AutoToggleButton_ShouldToggleBetweenAutoOnAndOff()
+    public async Task Pause_ShouldFreezeTheGame()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await StartGame();
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
+        await Page.Keyboard.PressAsync("KeyP");
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Paused");
+        var x = await PlayerValue("x");
+        await Page.Keyboard.DownAsync("KeyD");
+        await Page.WaitForTimeoutAsync(500);
+        await Page.Keyboard.UpAsync("KeyD");
+        Assert.AreEqual(x, await PlayerValue("x"));
 
-        // Find the Auto toggle button (should start as "AUTO OFF")
-        var autoButton = Page.Locator("button:has-text('AUTO')");
-        await Expect(autoButton).ToBeVisibleAsync();
-        await Expect(autoButton).ToBeEnabledAsync();
-
-        // Click to toggle auto mode
-        await autoButton.ClickAsync();
-
-        // Verify the game is still responsive
-        await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("KeyP");
+        await WaitForPhase("Playing");
+        await Expect(Page.Locator(".panel")).ToHaveCountAsync(0);
     }
 
     [TestMethod]
-    public async Task RestartButton_ShouldResetGame()
+    public async Task Defeat_ShouldOfferANewGame_AndRememberTheResult()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await StartGame();
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
+        await WaitForFrame("frame.phase === 'GameOver'", timeoutSeconds: 120); // nobody is driving
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Defeated");
+        await Expect(Page.Locator("#hudHp")).ToHaveTextAsync("HP 0 / 100");
+        Assert.Contains("\"BestWave\":1", await Page.EvaluateAsync<string>("localStorage.getItem('tanks.progress')"));
 
-        // Wait for the tank game container to be visible first
-        var tankContainer = Page.Locator(".tank-game-container");
-        await Expect(tankContainer).ToBeVisibleAsync();
-
-        // Find the Restart button by its aria-label
-        var restartButton = Page.Locator("button[aria-label='Restart']");
-        await Expect(restartButton).ToBeVisibleAsync();
-        await Expect(restartButton).ToBeEnabledAsync();
-
-        // Click the Restart button
-        await restartButton.ClickAsync();
-
-        // Verify the game is still responsive and HUD is still visible
-        await Expect(Page.Locator(".hud-hp")).ToBeVisibleAsync();
-        await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
+        await StartButton.ClickAsync();
+        await WaitForPhase("Playing");
+        await Expect(Page.Locator("#hudHp")).ToHaveTextAsync("HP 100 / 100");
     }
 
     [TestMethod]
-    public async Task FullscreenButton_ShouldBePresent()
+    public async Task Progress_ShouldBeRestored()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await Page.AddInitScriptAsync("""localStorage.setItem('tanks.progress', '{"Xp":160,"HighScore":1234,"BestWave":5,"Muted":true}')""");
+        await OpenGame();
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
-
-        // Wait for the tank game container to be visible first
-        var tankContainer = Page.Locator(".tank-game-container");
-        await Expect(tankContainer).ToBeVisibleAsync();
-
-        // Find the Fullscreen button specifically by its aria-label
-        var fullscreenButton = Page.Locator("button[aria-label='Fullscreen']");
-        await Expect(fullscreenButton).ToBeVisibleAsync();
-        await Expect(fullscreenButton).ToBeEnabledAsync();
-
-        // Note: We don't actually click fullscreen in tests as it can be problematic
-        // in headless environments, but we verify the button exists
+        await Expect(Page.Locator("#hudLevel")).ToHaveTextAsync("Level 3");
+        await Expect(Page.Locator(".best")).ToContainTextAsync("1234");
+        await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Sound on" })).ToBeVisibleAsync();
     }
 
     [TestMethod]
-    public async Task VirtualJoysticks_ShouldBeVisibleOnMobileViewport()
+    public async Task Canvas_ShouldFollowTheWindowSize()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
+        await StartGame();
 
-        // Set mobile viewport
-        await Page.SetViewportSizeAsync(375, 667);
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await Page.SetViewportSizeAsync(700, 500);
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
-
-        // Verify the tank game container is still visible
-        await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
-
-        // Verify canvas is responsive
-        var canvas = Page.Locator("#tankCanvas");
-        await Expect(canvas).ToBeVisibleAsync();
-
-        // Verify HUD adapts to mobile view
-        await Expect(Page.Locator(".hud-hp")).ToBeVisibleAsync();
+        await Page.WaitForFunctionAsync("() => { const c = document.getElementById('tankCanvas'); return c.clientWidth === 700 && c.width === 700 && c.height === 500; }");
     }
 
     [TestMethod]
-    public async Task CanvasRendering_ShouldBeSmooth()
+    public async Task LeavingAndReturning_ShouldKeepASingleGameLoop()
     {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
+        await Page.AddInitScriptAsync("""
+            const original = window.requestAnimationFrame;
+            window.frameRequests = 0;
+            window.requestAnimationFrame = callback => { window.frameRequests++; return original(callback); };
+            """);
+        await StartGame();
 
-        // Wait for Blazor and the game to load completely
-        await WaitForBlazorToLoad();
-
-        // Verify canvas has proper dimensions
-        var canvas = Page.Locator("#tankCanvas");
-        await Expect(canvas).ToBeVisibleAsync();
-
-        // Check that the canvas has width and height attributes
-        var width = await canvas.GetAttributeAsync("width");
-        var height = await canvas.GetAttributeAsync("height");
-
-        Assert.IsNotNull(width, "Canvas should have a width attribute");
-        Assert.IsNotNull(height, "Canvas should have a height attribute");
-
-        // Verify the values are reasonable (not zero or empty)
-        Assert.IsTrue(int.Parse(width!) > 0, "Canvas width should be greater than 0");
-        Assert.IsTrue(int.Parse(height!) > 0, "Canvas height should be greater than 0");
-    }
-
-    [TestMethod]
-    public async Task Navigation_ShouldWorkBetweenGames()
-    {
-        // Start at tanks page
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-        await Page.GotoAsync($"{BaseUrl}/tanks");
-        await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
-
-        // Navigate to pet game using navigation menu
-        var petLink = Page.Locator("a:has-text('Pet')");
-        if (await petLink.CountAsync() > 0)
+        for (int i = 0; i < 3; i++)
         {
-            await petLink.ClickAsync();
-            await Expect(Page.Locator(".pet-container")).ToBeVisibleAsync();
-        }
-        else
-        {
-            // If no navigation menu, use direct navigation
-            if (Page == null) throw new InvalidOperationException("Page not initialized");
-            await Page.GotoAsync(BaseUrl);
-            await Expect(Page.Locator(".pet-container")).ToBeVisibleAsync();
+            await Page.Keyboard.PressAsync("KeyP");
+            await Page.GetByRole(AriaRole.Link, new() { Name = "About" }).ClickAsync();
+            await Expect(Page.Locator("h1")).ToContainTextAsync("About");
+            await Page.GetByRole(AriaRole.Link, new() { Name = "Back to the game" }).ClickAsync();
+            await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Paused");
+            await StartButton.ClickAsync();
+            await WaitForPhase("Playing");
         }
 
-        // Navigate back to tanks
-        var tankLink = Page.Locator("a:has-text('Tank')");
-        if (await tankLink.CountAsync() > 0)
-        {
-            await tankLink.ClickAsync();
-            await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
-        }
-        else
-        {
-            // If no navigation menu, use direct navigation
-            if (Page == null) throw new InvalidOperationException("Page not initialized");
-            await Page.GotoAsync($"{BaseUrl}/tanks");
-            await Expect(Page.Locator(".tank-game-container")).ToBeVisibleAsync();
-        }
+        await Page.Keyboard.PressAsync("KeyP");
+        await Page.GetByRole(AriaRole.Link, new() { Name = "About" }).ClickAsync();
+        await Expect(Page.Locator("h1")).ToContainTextAsync("About");
+        await Page.EvaluateAsync("window.frameRequests = 0");
+        await Page.WaitForTimeoutAsync(500);
+        Assert.AreEqual(0, await Page.EvaluateAsync<int>("window.frameRequests"), "The loop must stop when the game is closed");
     }
+}
+
+[TestClass]
+[TestCategory("RequiresBrowser")]
+public class TouchTests : BaseE2ETest
+{
+    protected override BrowserNewContextOptions ContextOptions => new()
+    {
+        ViewportSize = new() { Width = 390, Height = 844 },
+        HasTouch = true,
+        IsMobile = true,
+        DeviceScaleFactor = 3
+    };
+
+    [TestMethod]
+    public async Task Sticks_ShouldDrive_AndFireWhileAiming()
+    {
+        await StartGame();
+        var x = await PlayerValue("x");
+
+        await HoldStick("move", 1, 0, pointerId: 11);
+        await HoldStick("aim", 0, -1, pointerId: 12);
+        await WaitForFrame($"frame.player.x > {x:F0} + 40 && Math.abs(frame.player.barrelAngle + Math.PI / 2) < 0.1 && frame.shots.some(s => s.team === 'Player')");
+
+        await Page.EvalOnSelectorAsync("[data-stick=move]", "e => e.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11, bubbles: true }))");
+        await Page.WaitForTimeoutAsync(100);
+        var stopped = await PlayerValue("x");
+        await Page.WaitForTimeoutAsync(300);
+        Assert.AreEqual(stopped, await PlayerValue("x"), 3, "The tank must stop when the stick is released");
+    }
+
+    [TestMethod]
+    public async Task Canvas_ShouldBeSharp_AndHudShouldFit()
+    {
+        await StartGame();
+
+        Assert.AreEqual(780, await Page.EvalOnSelectorAsync<int>("#tankCanvas", "c => c.width"), "Twice the width; more costs too much battery");
+        var hud = await Page.Locator(".hud").BoundingBoxAsync();
+        var buttons = await Page.Locator(".hud-buttons").BoundingBoxAsync();
+        var status = await Page.Locator(".hud-status").BoundingBoxAsync();
+        Assert.IsLessThanOrEqualTo(390f, hud!.X + hud.Width);
+        Assert.IsLessThanOrEqualTo(buttons!.X, status!.X + status.Width, "Score and buttons overlap");
+    }
+
+    // Real touches cannot be held with two fingers in Playwright, so send the pointer events ourselves
+    private Task HoldStick(string name, int x, int y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """
+        (element, { x, y, pointerId }) => {
+            element.setPointerCapture = () => { };
+            const r = element.getBoundingClientRect();
+            element.dispatchEvent(new PointerEvent('pointerdown', {
+                pointerId, pointerType: 'touch', bubbles: true, cancelable: true,
+                clientX: r.x + r.width / 2 + x * r.width / 2, clientY: r.y + r.height / 2 + y * r.height / 2
+            }));
+        }
+        """, new { x, y, pointerId });
 }

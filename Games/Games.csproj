@@ -1,48 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>2.0.0</Version>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
   </PropertyGroup>
 
   <ItemGroup>
     <AssemblyMetadata Include="BuildTime" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss'))" />
+    <InternalsVisibleTo Include="Games.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="9.0.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="9.0.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.16" PrivateAssets="all" />
   </ItemGroup>
 
-  <!-- Custom target to inject build time into service worker -->
-  <Target Name="UpdateServiceWorkerVersion" BeforeTargets="Build">
-    <PropertyGroup>
-      <BuildTimestamp>$([System.DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))</BuildTimestamp>
-      <ServiceWorkerPath>$(MSBuildProjectDirectory)/wwwroot/service-worker.js</ServiceWorkerPath>
-      <ServiceWorkerTemplatePath>$(MSBuildProjectDirectory)/wwwroot/service-worker-template.js</ServiceWorkerTemplatePath>
-    </PropertyGroup>
-    
-    <Message Text="Updating service worker with build timestamp: $(BuildTimestamp)" Importance="high" />
-    
-    <!-- Read template if it exists, otherwise use current service worker -->
-    <ReadLinesFromFile File="$(ServiceWorkerTemplatePath)" Condition="Exists('$(ServiceWorkerTemplatePath)')">
-      <Output TaskParameter="Lines" ItemName="ServiceWorkerLines" />
-    </ReadLinesFromFile>
-    <ReadLinesFromFile File="$(ServiceWorkerPath)" Condition="!Exists('$(ServiceWorkerTemplatePath)')">
-      <Output TaskParameter="Lines" ItemName="ServiceWorkerLines" />
-    </ReadLinesFromFile>
-    
-    <!-- Replace the build time placeholder -->
-    <ItemGroup>
-      <UpdatedServiceWorkerLines Include="@(ServiceWorkerLines->Replace('${BUILD_TIME}', '$(BuildTimestamp)'))" />
-    </ItemGroup>
-    
-    <!-- Write the updated service worker -->
-    <WriteLinesToFile File="$(ServiceWorkerPath)" Lines="@(UpdatedServiceWorkerLines)" Overwrite="true" />
+  <ItemGroup>
+    <ServiceWorker Include="wwwroot\service-worker.js" PublishedContent="wwwroot\service-worker.published.js" />
+  </ItemGroup>
+
+  <!-- GitHub Pages shows 404.html for addresses it does not know, such as /about; the app then opens the right page -->
+  <Target Name="CreateNotFoundPage" AfterTargets="Publish">
+    <Copy SourceFiles="$(PublishDir)wwwroot/index.html" DestinationFiles="$(PublishDir)wwwroot/404.html" />
   </Target>
 
 </Project>

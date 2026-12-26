@@ -1,0 +1,57 @@
+using System.Text.Json;
+using Microsoft.JSInterop;
+
+namespace Games.Services;
+
+/// <summary>What the browser remembers between visits.</summary>
+public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false);
+
+/// <summary>Keeps the player's progress in the browser's local storage.</summary>
+public class PlayerProgressStore(IJSRuntime js)
+{
+    private const string Key = "tanks.progress";
+
+    public async Task<PlayerProgress> LoadAsync()
+    {
+        try
+        {
+            return Parse(await js.InvokeAsync<string?>("localStorage.getItem", Key));
+        }
+        catch (JSException)
+        {
+            return new PlayerProgress(); // storage is blocked, for example in a private window
+        }
+    }
+
+    public async Task SaveAsync(PlayerProgress progress)
+    {
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.setItem", Key, JsonSerializer.Serialize(progress));
+        }
+        catch (JSException)
+        {
+            // Storage is blocked or full: the game still works, it just does not remember anything.
+        }
+    }
+
+    /// <summary>Reads stored progress; anything unreadable counts as a fresh start.</summary>
+    public static PlayerProgress Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new PlayerProgress();
+        try
+        {
+            var stored = JsonSerializer.Deserialize<PlayerProgress>(json) ?? new PlayerProgress();
+            return stored with
+            {
+                Xp = Math.Clamp(stored.Xp, 0, 1_000_000),
+                HighScore = Math.Max(0, stored.HighScore),
+                BestWave = Math.Max(0, stored.BestWave)
+            };
+        }
+        catch (JsonException)
+        {
+            return new PlayerProgress();
+        }
+    }
+}

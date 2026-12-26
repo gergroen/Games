@@ -1,63 +1,125 @@
+@page "/"
 @page "/tanks"
 @using Games.Models.Tanks
 
-<div id="tankGameContainer" class="tank-game-container">
-    <div class="hud-hp">
-        Player HP: @Battlefield.Player.Hp | Level: @Battlefield.Player.Level | XP: @Battlefield.Player.Xp/@Battlefield.GetXpForNextLevel() | Enemies Remaining: @Battlefield.EnemiesRemaining
-        @if (!string.IsNullOrEmpty(Battlefield.LastXpGain))
-        {
-            <span class="badge bg-success ms-2">@Battlefield.LastXpGain</span>
-        }
-        @if (!string.IsNullOrEmpty(Battlefield.LastLevelUp))
-        {
-            <span class="badge bg-warning ms-2">⭐ @Battlefield.LastLevelUp</span>
-        }
-        @if (Battlefield.Player.ShieldTime > 0)
-        {
-            <span class="badge bg-primary ms-2">🛡️ @((int)Battlefield.Player.ShieldTime)s</span>
-        }
-        @if (Battlefield.Player.FirePowerTime > 0)
-        {
-            <span class="badge bg-danger ms-2">🔫 @((int)Battlefield.Player.FirePowerTime)s</span>
-        }
-        @if (Battlefield.Player.SpeedBoostTime > 0)
-        {
-            <span class="badge bg-warning ms-2">⚡️ @((int)Battlefield.Player.SpeedBoostTime)s</span>
-        }
-        <button class="btn btn-sm btn-primary ms-2 btn-icon" @onclick="Restart" title="Restart"
-            aria-label="Restart">&#x21bb;</button>
-        <button class="btn btn-sm btn-secondary ms-2 btn-icon" @onclick="ToggleFullscreen" title="Fullscreen"
-            aria-label="Fullscreen">&#x26F6;</button>
-    </div>
-    <div class="radar-container">
-        <div class="radar-title">RADAR</div>
-        <canvas id="radarCanvas" width="120" height="120"></canvas>
-    </div>
-    <canvas id="tankCanvas" width="@Battlefield.GameWidth" height="@Battlefield.GameHeight"
-        style="background:#222;border:2px solid #555;max-width:100%;"></canvas>
-    <div class="control-overlay">
-        <div class="joystick-wrapper">
-            <div id="moveJoystick" class="joystick">
-                <div class="stick"></div>
-            </div>
-        </div>
-        <div class="joystick-wrapper right">
-            <button class="ctrl-btn small auto @( _autoFire ? "on" : "off")" @onclick="ToggleAutoFire"
-                @ontouchstart="ToggleAutoFire">
-                @(_autoFire ? "AUTO ON" : "AUTO OFF")
-            </button>
-            @if (!_autoFire)
-            {
-                <button class="ctrl-btn fire" @onmousedown="StartFire" @onmouseup="StopFire" @onmouseleave="StopFire"
-                    @ontouchstart="StartFire" @ontouchend="StopFire" @onclick="ManualFire">FIRE</button>
-            }
-            <div id="aimJoystick" class="joystick">
-                <div class="stick"></div>
-            </div>
-        </div>
-    </div>
-</div>
+<PageTitle>Tank Battle - Games</PageTitle>
 
-@code {
-    // Logic in partial code-behind Tanks.razor.cs
-}
+<div id="tankGameContainer" class="tank-game" @ref="_container">
+    <canvas id="tankCanvas" tabindex="0" aria-label="Battlefield"></canvas>
+
+    <div class="hud">
+        <div class="hud-player">
+            <div class="hud-bar hp @(_hud.Hp * 3 < _hud.MaxHp ? "low" : "")">
+                <span style="width:@(_hud.Hp * 100 / _hud.MaxHp)%"></span>
+                <b id="hudHp">HP @_hud.Hp / @_hud.MaxHp</b>
+            </div>
+            <div class="hud-bar xp">
+                <span style="width:@(_hud.XpPercent)%"></span>
+                <b id="hudLevel">Level @_hud.Level</b>
+            </div>
+            <div class="hud-effects">
+                @if (_hud.ShieldTime > 0)
+                {
+                    <span class="shield">Shield @_hud.ShieldTime</span>
+                }
+                @if (_hud.FirePowerTime > 0)
+                {
+                    <span class="fire-power">Rapid fire @_hud.FirePowerTime</span>
+                }
+                @if (_hud.SpeedBoostTime > 0)
+                {
+                    <span class="speed">Speed @_hud.SpeedBoostTime</span>
+                }
+            </div>
+        </div>
+
+        <div class="hud-status">
+            <div id="hudScore">@_hud.Score</div>
+            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
+        </div>
+
+        <div class="hud-buttons">
+            <button type="button" aria-label="Pause" title="Pause (P)" disabled="@(_hud.Phase != GamePhase.Playing)" @onclick="Pause">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+            </button>
+            <button type="button" aria-label="@(_progress.Muted ? "Sound on" : "Sound off")" title="Sound (M)" @onclick="ToggleMute">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />
+                    @if (_progress.Muted)
+                    {
+                        <path class="stroke" d="M15.5 9.5l5 5m0-5l-5 5" />
+                    }
+                    else
+                    {
+                        <path class="stroke" d="M15 9a4.5 4.5 0 0 1 0 6m2.5-8.5a8 8 0 0 1 0 11" />
+                    }
+                </svg>
+            </button>
+            @if (_canUseFullscreen)
+            {
+                <button type="button" aria-label="Fullscreen" title="Fullscreen (F)" @onclick="ToggleFullscreen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="stroke" d="M5 9V5h4m6 0h4v4m0 6v4h-4m-6 0H5v-4" /></svg>
+                </button>
+            }
+        </div>
+    </div>
+
+    <canvas id="radarCanvas" aria-hidden="true"></canvas>
+    <div class="banner" role="status">@(_hud.Phase == GamePhase.Playing ? _hud.Banner : "")</div>
+
+    <div class="sticks" aria-hidden="true">
+        <div class="stick" data-stick="move"><div class="knob"></div></div>
+        <div class="stick" data-stick="aim"><div class="knob"></div></div>
+    </div>
+
+    @if (_hud.Phase != GamePhase.Playing)
+    {
+        <div class="overlay">
+            <div class="panel">
+                @switch (_hud.Phase)
+                {
+                    case GamePhase.Ready:
+                        <h1>Tank Battle</h1>
+                        <p>Survive wave after wave of enemy tanks.</p>
+                        <ul class="controls">
+                            <li class="for-keyboard"><b>Drive</b> WASD or arrow keys</li>
+                            <li class="for-keyboard"><b>Aim and fire</b> mouse, or space bar</li>
+                            <li class="for-touch"><b>Drive</b> left stick</li>
+                            <li class="for-touch"><b>Aim and fire</b> right stick</li>
+                            <li><b>Gamepad</b> both sticks, fire with a trigger</li>
+                        </ul>
+                        @if (_progress.HighScore > 0)
+                        {
+                            <p class="best">Best score @_progress.HighScore · best wave @_progress.BestWave</p>
+                        }
+                        <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
+                        <a href="about">About</a>
+                        break;
+
+                    case GamePhase.Paused:
+                        <h1>Paused</h1>
+                        <button type="button" class="primary" @onclick="StartOrResume">Resume</button>
+                        <button type="button" @onclick="StartNewGame">Restart</button>
+                        <a href="about">About</a>
+                        break;
+
+                    case GamePhase.GameOver:
+                        <h1>Defeated</h1>
+                        <p>You reached wave @_hud.Wave with a score of <strong>@_hud.Score</strong>.</p>
+                        <p class="best">
+                            @if (_isNewBest)
+                            {
+                                <strong>New best score!</strong>
+                            }
+                            else
+                            {
+                                <text>Best score @_progress.HighScore</text>
+                            }
+                        </p>
+                        <button type="button" class="primary" disabled="@(!_hud.CanRestart)" @onclick="StartOrResume">Play again</button>
+                        break;
+                }
+            </div>
+        </div>
+    }
+</div>

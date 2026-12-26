@@ -1,11 +1,12 @@
 {
   "name": "Games",
   "short_name": "Games",
-  "description": "A collection of games including virtual pet and tank battle",
-  "start_url": "/",
+  "description": "Tank Battle: survive wave after wave of enemy tanks",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#1f1f29",
-  "theme_color": "#1b6ec2",
+  "background_color": "#1b2016",
+  "theme_color": "#1b2016",
   "orientation": "any",
   "icons": [
     {
@@ -20,6 +21,9 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["games", "entertainment"],
+  "categories": [
+    "games",
+    "entertainment"
+  ],
   "lang": "en"
 }

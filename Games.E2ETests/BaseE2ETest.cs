@@ -1,135 +1,102 @@
+using System.Text.Json;
 using Microsoft.Playwright;
-using static Microsoft.Playwright.Assertions;
 
 namespace Games.E2ETests;
 
+/// <summary>Starts the published site and one browser for all tests.</summary>
 [TestClass]
+public static class TestRun
+{
+    private static IPlaywright? _playwright;
+
+    public static TestSite Site { get; private set; } = null!;
+    public static IBrowser Browser { get; private set; } = null!;
+
+    [AssemblyInitialize]
+    public static async Task Start(TestContext _)
+    {
+        Site = await TestSite.StartAsync(TestSite.PublishedFiles);
+        _playwright = await Playwright.CreateAsync();
+
+        // Use the browser that is already there; otherwise the one from "playwright.ps1 install"
+        const string chrome = "/usr/bin/google-chrome";
+        Browser = await _playwright.Chromium.LaunchAsync(new()
+        {
+            ExecutablePath = File.Exists(chrome) ? chrome : null,
+            Channel = OperatingSystem.IsWindows() ? "msedge" : null
+        });
+    }
+
+    [AssemblyCleanup]
+    public static async Task Stop()
+    {
+        if (Browser is not null) await Browser.CloseAsync();
+        _playwright?.Dispose();
+        if (Site is not null) await Site.DisposeAsync();
+    }
+}
+
+/// <summary>Gives every test its own browser context and fails the test on script errors.</summary>
 public abstract class BaseE2ETest
 {
-    protected const string BaseUrl = "http://localhost:5080";
-    protected static IPlaywright? PlaywrightInstance;
-    protected static IBrowser? BrowserInstance;
-    protected IBrowserContext? Context;
-    protected IPage? Page;
+    private readonly List<string> _errors = [];
+
+    protected static string BaseUrl => TestRun.Site.Url;
+    protected IBrowserContext Context { get; private set; } = null!;
+    protected IPage Page { get; private set; } = null!;
+
+    protected virtual BrowserNewContextOptions ContextOptions => new() { ViewportSize = new() { Width = 1280, Height = 720 } };
 
     [TestInitialize]
-    public async Task SetupTest()
+    public async Task OpenPage()
     {
-        // Initialize Playwright if not already done
-        if (PlaywrightInstance == null)
-        {
-            PlaywrightInstance = await Playwright.CreateAsync();
-        }
-
-        // Get optimized launch options for system browser
-        var launchOptions = GetOptimizedLaunchOptions();
-
-        // Create browser instance if not already created
-        if (BrowserInstance == null)
-        {
-            BrowserInstance = await PlaywrightInstance.Chromium.LaunchAsync(launchOptions);
-        }
-
-        // Create new context for this test
-        Context = await BrowserInstance.NewContextAsync(new BrowserNewContextOptions
-        {
-            IgnoreHTTPSErrors = true,
-            ViewportSize = new ViewportSize { Width = 1280, Height = 720 }
-        });
-
-        // Create new page for this test
+        Context = await TestRun.Browser.NewContextAsync(ContextOptions);
         Page = await Context.NewPageAsync();
-
-        // Set reasonable timeouts for CI environments
-        Page.SetDefaultTimeout(30000); // 30 seconds
-        Page.SetDefaultNavigationTimeout(30000); // 30 seconds
+        Page.SetDefaultTimeout(45_000); // a cold start of WebAssembly on a busy build server takes a while
+        Page.PageError += (_, error) => _errors.Add(error);
     }
 
     [TestCleanup]
-    public async Task CleanupTest()
+    public async Task ClosePage()
     {
-        if (Context != null)
+        await Context.CloseAsync();
+        Assert.AreEqual("", string.Join("\n", _errors), "The page reported script errors");
+    }
+
+    protected ILocator StartButton => Page.Locator(".panel button.primary");
+
+    /// <summary>Opens the game and waits until it can be started.</summary>
+    protected async Task OpenGame(string path = "")
+    {
+        await Page.GotoAsync(BaseUrl + path);
+        await Assertions.Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
+    }
+
+    protected async Task StartGame()
+    {
+        await OpenGame();
+        await StartButton.ClickAsync();
+        await WaitForPhase("Playing");
+    }
+
+    /// <summary>The state of the last frame that was drawn.</summary>
+    protected async Task<JsonElement> Frame() => (await Page.EvaluateAsync($"async () => {GetFrame}"))!.Value;
+
+    protected async Task<double> PlayerValue(string name) => (await Frame()).GetProperty("player").GetProperty(name).GetDouble();
+
+    protected Task WaitForPhase(string phase) => WaitForFrame($"frame.phase === '{phase}'");
+
+    /// <summary>Waits until a JavaScript condition on the last "frame" is true.</summary>
+    protected async Task WaitForFrame(string condition, int timeoutSeconds = 45)
+    {
+        // Not WaitForFunctionAsync: that accepts the promise of an async function as "true"
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (!await Page.EvaluateAsync<bool>($"async () => {{ const frame = {GetFrame}; return frame !== null && ({condition}); }}"))
         {
-            await Context.CloseAsync();
+            if (DateTime.UtcNow > deadline) Assert.Fail($"Not true within {timeoutSeconds} seconds: {condition}");
+            await Page.WaitForTimeoutAsync(50);
         }
     }
 
-    /// <summary>
-    /// Wait for Blazor to fully render by waiting for the app container to be visible
-    /// and the loading indicator to disappear
-    /// </summary>
-    protected async Task WaitForBlazorToLoad()
-    {
-        if (Page == null) throw new InvalidOperationException("Page not initialized");
-
-        try
-        {
-            // Wait for Blazor to load (loading indicator should disappear)
-            await Page.WaitForSelectorAsync("#app .loading-progress", new() { State = WaitForSelectorState.Hidden, Timeout = 45000 });
-        }
-        catch (TimeoutException)
-        {
-            // If loading indicator doesn't disappear, check if Blazor loaded anyway
-            // Sometimes in CI environments the loading indicator might not behave as expected
-            var hasContent = await Page.Locator("#app > div:not(.loading-progress):not(.loading-progress-text)").CountAsync() > 0;
-            if (!hasContent)
-            {
-                throw new TimeoutException("Blazor application failed to load within 45 seconds");
-            }
-        }
-
-        // Wait for network to be idle after initial load with a reasonable timeout
-        try
-        {
-            await Page.WaitForLoadStateAsync(LoadState.NetworkIdle, new() { Timeout = 30000 });
-        }
-        catch (TimeoutException)
-        {
-            // In CI environments, network might not go idle quickly
-            // Fall back to waiting for DOM content to be stable
-            await Page.WaitForTimeoutAsync(2000);
-        }
-    }
-
-    /// <summary>
-    /// Get browser launch options optimized for CI environments with system browser
-    /// </summary>
-    private static BrowserTypeLaunchOptions GetOptimizedLaunchOptions()
-    {
-        var options = new BrowserTypeLaunchOptions
-        {
-            Headless = true,
-            Args = new[]
-            {
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-                "--disable-web-security",
-                "--disable-background-timer-throttling",
-                "--disable-backgrounding-occluded-windows",
-                "--disable-renderer-backgrounding",
-                "--disable-extensions",
-                "--disable-plugins",
-                "--disable-default-apps"
-            }
-        };
-
-        // Use system Chrome if available
-        if (File.Exists("/usr/bin/google-chrome"))
-        {
-            options.ExecutablePath = "/usr/bin/google-chrome";
-        }
-        else if (File.Exists("/usr/bin/chromium-browser"))
-        {
-            options.ExecutablePath = "/usr/bin/chromium-browser";
-        }
-        else
-        {
-            // Fallback: let Playwright use its own browsers if available
-            options.ExecutablePath = null;
-        }
-
-        return options;
-    }
+    private const string GetFrame = "(await import(new URL('js/tanks/game.js', document.baseURI).href)).getLastFrame()";
 }
