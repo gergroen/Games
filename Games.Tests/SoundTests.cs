@@ -8,8 +8,13 @@ public class SoundTests
     [TestMethod]
     public void EveryEvent_HasASound()
     {
-        string script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../Games/wwwroot/js/tanks/sounds.js"));
+        string root = Path.Combine(AppContext.BaseDirectory, "../../../../Games/wwwroot");
+        string script = File.ReadAllText(Path.Combine(root, "js/tanks/sounds.js")).ReplaceLineEndings("\n");
 
-        foreach (var type in Enum.GetNames<GameEventType>()) Assert.Contains($"\n  {type}: {{", script.ReplaceLineEndings("\n"));
+        foreach (var type in Enum.GetNames<GameEventType>())
+        {
+            Assert.Contains($"\n  {type}: {{", script);
+            Assert.IsTrue(File.Exists(Path.Combine(root, "audio", $"{type}.mp3")), type);
+        }
     }
 }

@@ -105,7 +105,7 @@ function createSession(dotNetRef, container) {
     }
     lastFrame = frame;
 
-    audio.update(frame);
+    audio.update(frame, dt);
     if (frame.events.some(event => event.type === 'PlayerHit')) vibrate();
     renderer.draw(frame, Math.min(dt, 0.1));
   }

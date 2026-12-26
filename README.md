@@ -20,7 +20,7 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 
 - Every wave has more and stronger enemies. Between waves your tank is partly repaired.
 - After every wave you **choose one of three upgrades**, such as a double barrel, shells that bounce off walls or thicker armor. They last until the end of the game.
-- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes and sounds an alarm before each of these attacks. A military march plays during the fight, which gets fiercer when the boss has lost half of its health. Beating it gives a full repair, all your missiles back and two upgrades.
+- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes and sounds an alarm before each of these attacks. An orchestra plays during the fight, and war drums join in when the boss has lost half of its health. Beating it gives a full repair, all your missiles back and two upgrades.
 - There are six kinds of normal enemies, each with its own colour and behaviour, and three special ones:
   - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
   - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
@@ -70,8 +70,9 @@ Games/
 └── wwwroot/
     ├── js/tanks/                 # game.js (loop), input.js, renderer.js and what it draws:
     │                             #   shapes.js (tanks), scenery.js and props.js (the map), worlds.js (colours)
-    │                             # audio.js (plays everything), sounds.js (every sound), music.js (the march against a boss)
-    │                             #   and synth.js (the instruments; there are no audio files)
+    │                             # audio.js (plays everything), sounds.js (every sound), music.js (the fight against a boss)
+    │                             #   and engine.js (your own tank)
+    ├── audio/                    # The recordings, see "Sound"
     ├── js/pwa.js                 # Registers the service worker and offers updates
     └── service-worker.published.js
 Games.Tests/                      # Unit tests
@@ -80,6 +81,20 @@ Games.E2ETests/                   # Browser tests, see its README
 
 For every animation frame `game.js` reads the input, calls `Tanks.Frame` in .NET and draws the returned state.
 The simulation does not know about the screen, which makes it easy to test.
+
+## Sound
+
+Every sound in `wwwroot/audio` is an mp3 with the name of its game event, which `sounds.js` describes. To replace one, use
+the same name, make all variants equally long and put 0.05 seconds of silence before, between and after them.
+
+They are made from recordings that are free to use for anything ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Thanks to:
+
+- Music: [Determined Pursuit](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop) by Emma_MA. The short signals, such as the one after a wave, are cut from it too.
+- Tanks, artillery, missiles and engine: qubodup on Freesound ([1](https://freesound.org/people/qubodup/sounds/239135/), [2](https://freesound.org/people/qubodup/sounds/184275/), [3](https://freesound.org/people/qubodup/sounds/189344/), [4](https://freesound.org/people/qubodup/sounds/184274/), [5](https://freesound.org/people/qubodup/sounds/187676/)) and [Tank fire Mixed](https://freesound.org/people/GaryQ/sounds/127845/) by GaryQ
+- Jets: [Jet Flyby](https://freesound.org/people/Roshambo40/sounds/721250/) by Roshambo40
+- Bangs, metal and bells: [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) and [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck
+
+Only the radio beeps and the alarm of a boss are made by a computer.
 
 ## Deployment
 
