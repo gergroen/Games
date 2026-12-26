@@ -3,648 +3,480 @@ using Games.Models.Tanks;
 namespace Games.Services;
 
 /// <summary>
-/// Encapsulates tank battle game state & core simulation logic (AI, collisions, projectiles).
-/// UI/Gamepad/JS rendering remain in the component.
+/// The tank battle simulation: waves, projectiles, collisions, power-ups and score.
+/// It knows nothing about the screen; input comes in and a <see cref="FrameState"/> goes out.
 /// </summary>
 public class BattlefieldService
 {
-    private readonly Random _rand = new();
-    public int GameWidth { get; private set; } = 640;
-    public int GameHeight { get; private set; } = 400;
+    public const double WorldSize = 2500;
+    public const double TankRadius = 18;
 
-    // World size (larger than viewport)
-    public int WorldWidth { get; private set; } = 5000;
-    public int WorldHeight { get; private set; } = 5000;
+    /// <summary>A longer frame (a hidden tab, a hiccup) is cut off here, so nothing jumps across the map.</summary>
+    public const double MaxFrameTime = 0.1;
 
-    // Camera position (top-left corner of viewport in world coordinates)
-    public double CameraX { get; private set; } = 0;
-    public double CameraY { get; private set; } = 0;
+    /// <summary>Longer frames are split up. In one step a shot must not pass through a tank or a wall.</summary>
+    private const double MaxStep = 1 / 20.0;
 
-    public PlayerTank Player { get; private set; } = new();
-    public List<AllyTank> Allies { get; } = new();
-    public List<EnemyTank> Enemies { get; } = new();
-    public List<Projectile> Projectiles { get; } = new();
-    public List<PowerUp> PowerUps { get; } = new();
+    private const double HitRadius = 21;
+    private const double MuzzleDistance = 26;
+    private const int ProjectileDamage = 10;
+    private const double PlayerProjectileSpeed = 420;
+    private const double EnemyProjectileSpeed = 270;
+    private const double PlayerProjectileRange = 620;
+    private const double EnemyProjectileRange = 480;
 
-    private bool _canFire = true; private double _fireCooldown = 0;
-    private double _powerUpSpawnTimer = 0;
-    private int _nextPowerUpId = 1;
+    private const double IntermissionDuration = 3;
+    private const double WaveHealFactor = 0.3;
 
-    // Enemy respawn system
-    private double _enemyRespawnTimer = 0;
-    private readonly double _enemyRespawnInterval = 8.0; // Respawn enemy every 8 seconds
-    private readonly int _maxEnemies = 8; // Increased max enemies for more challenge
+    private const int MaxPowerUps = 4;
+    private const double PowerUpLifetime = 30;
+    private const double PowerUpDropChance = 0.2;
+    private const int KillXp = 10;
+    private const int PowerUpXp = 5;
 
-    // Visual feedback system
-    public string LastXpGain { get; private set; } = "";
-    public string LastLevelUp { get; private set; } = "";
-    private double _xpDisplayTimer = 0;
-    private double _levelUpDisplayTimer = 0;
+    private readonly Random _random;
+    private readonly List<GameEvent> _events = [];
+    private double _fireTimer;
+    private double _powerUpTimer;
+    private double _bannerTimer;
+    private int _nextId = 1;
 
-    public int EnemiesRemaining => Enemies.Count(e => e.Hp > 0);
-    public int AlliesAlive => Allies.Count(a => a.Hp > 0);
+    public BattlefieldService() : this(new Random()) { }
 
-    public void Reset()
+    public BattlefieldService(Random random)
     {
+        _random = random;
+        Map = ObstacleMap.Generate(random, WorldSize);
+        Player = CreatePlayer(0);
+    }
+
+    public ObstacleMap Map { get; private set; }
+    public int MapId { get; private set; } = 1;
+    public GamePhase Phase { get; private set; } = GamePhase.Ready;
+    public PlayerTank Player { get; private set; }
+    public List<EnemyTank> Enemies { get; } = [];
+    public List<Projectile> Projectiles { get; } = [];
+    public List<PowerUp> PowerUps { get; } = [];
+
+    public int Wave { get; private set; }
+    public int Score { get; private set; }
+
+    /// <summary>Time until the next wave; zero while a wave is being fought.</summary>
+    public double IntermissionTime { get; private set; }
+
+    /// <summary>Short message for the player, such as "Wave 3".</summary>
+    public string Banner { get; private set; } = "";
+
+    /// <summary>Restores XP from an earlier visit. Only has an effect before the game starts.</summary>
+    public void LoadXp(int xp)
+    {
+        if (Phase == GamePhase.Ready) Player = CreatePlayer(xp);
+    }
+
+    /// <summary>Starts a new game on a new map. XP and level are kept.</summary>
+    public void Start() => Start(ObstacleMap.Generate(_random, WorldSize));
+
+    internal void Start(ObstacleMap map)
+    {
+        Map = map;
+        MapId++;
+        Player = CreatePlayer(Player.Xp);
+        Enemies.Clear();
         Projectiles.Clear();
         PowerUps.Clear();
-        _canFire = true; _fireCooldown = 0;
-        _powerUpSpawnTimer = 0; _nextPowerUpId = 1;
-        _enemyRespawnTimer = 0;
-
-        // Preserve XP and level across resets
-        var currentXp = Player.Xp;
-        var currentLevel = Player.Level;
-
-        SpawnTeams();
-
-        // Restore XP and level after respawning
-        Player.Xp = currentXp;
-        Player.Level = currentLevel;
-        ApplyLevelBenefits(); // Ensure level benefits are applied
+        _events.Clear();
+        _fireTimer = 0;
+        _powerUpTimer = 6;
+        Wave = 0;
+        Score = 0;
+        IntermissionTime = 1.5;
+        ShowBanner("Get ready!", 1.5);
+        Phase = GamePhase.Playing;
     }
 
-    public void SetCanvasSize(int w, int h)
+    public void Pause()
     {
-        if (w > 100 && h > 100)
+        if (Phase == GamePhase.Playing) Phase = GamePhase.Paused;
+    }
+
+    public void Resume()
+    {
+        if (Phase == GamePhase.Paused) Phase = GamePhase.Playing;
+    }
+
+    public void Update(double dt, PlayerInput input)
+    {
+        double remaining = Math.Clamp(dt, 0, MaxFrameTime);
+        while (remaining > 1e-6 && Phase == GamePhase.Playing)
         {
-            GameWidth = w; GameHeight = h;
+            double step = Math.Min(remaining, MaxStep);
+            Step(step, input);
+            remaining -= step;
         }
     }
 
-    public void SpawnTeams()
+    /// <summary>Returns what the renderer needs, including the events since the previous call.</summary>
+    public FrameState TakeFrame()
     {
-        // Player vs 5 enemies mode (no allies)
-        Allies.Clear();
-        Enemies.Clear();
-        Player = new PlayerTank { Id = 0, Team = Team.Player, X = 200, Y = WorldHeight / 2.0, BarrelAngle = 0 };
+        var frame = new FrameState(
+            Phase,
+            MapId,
+            ToView(Player, "Player", Player.ShieldTime > 0),
+            [.. Enemies.Select(e => ToView(e, e.Behavior.ToString(), false))],
+            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam))],
+            [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, Math.Round(p.RemainingTime, 1)))],
+            [.. _events]);
+        _events.Clear();
+        return frame;
+    }
 
-        // Available enemy behaviors for variety
-        var behaviors = new[] { EnemyBehavior.Aggressive, EnemyBehavior.Shy, EnemyBehavior.Circler, EnemyBehavior.Sniper, EnemyBehavior.Wanderer, EnemyBehavior.Flanker };
+    private void Step(double dt, PlayerInput input)
+    {
+        UpdatePlayer(dt, input);
+        UpdateEnemies(dt);
+        SeparateTanks();
+        UpdateProjectiles(dt);
+        ResolveHits();
+        if (Phase != GamePhase.Playing) return;
+        UpdatePowerUps(dt);
+        UpdateWave(dt);
 
-        // Spawn 5 enemies at random positions
-        for (int i = 0; i < 5; i++)
+        _bannerTimer -= dt;
+        if (_bannerTimer <= 0) Banner = "";
+    }
+
+    // --- Player ---
+
+    private static PlayerTank CreatePlayer(int xp)
+    {
+        int level = PlayerProgression.LevelForXp(xp);
+        var player = new PlayerTank { X = WorldSize / 2, Y = WorldSize / 2, Angle = -Math.PI / 2, BarrelAngle = -Math.PI / 2, Xp = xp };
+        ApplyLevel(player, level);
+        player.Hp = player.MaxHp;
+        return player;
+    }
+
+    private static void ApplyLevel(PlayerTank player, int level)
+    {
+        player.Level = level;
+        player.MaxHp = PlayerProgression.MaxHp(level);
+        player.Speed = PlayerProgression.Speed(level);
+        player.FireInterval = PlayerProgression.FireInterval(level);
+    }
+
+    private void UpdatePlayer(double dt, PlayerInput input)
+    {
+        Player.ShieldTime = Math.Max(0, Player.ShieldTime - dt);
+        Player.FirePowerTime = Math.Max(0, Player.FirePowerTime - dt);
+        Player.SpeedBoostTime = Math.Max(0, Player.SpeedBoostTime - dt);
+
+        double magnitude = Math.Sqrt(input.MoveX * input.MoveX + input.MoveY * input.MoveY);
+        if (magnitude > 0.01)
         {
-            double x, y;
-            int attempts = 0;
+            // Never faster than full speed, also not diagonally
+            double distance = Player.EffectiveSpeed * dt / Math.Max(1, magnitude);
+            Map.Move(Player, input.MoveX * distance, input.MoveY * distance, TankRadius);
+            Player.Angle = EnemyAi.RotateTowards(Player.Angle, Math.Atan2(input.MoveY, input.MoveX), 10 * dt);
+        }
 
-            // Find a position that's not too close to player or other enemies
-            do
-            {
-                x = _rand.NextDouble() * (WorldWidth - 400) + 200; // 200 margin from edges
-                y = _rand.NextDouble() * (WorldHeight - 400) + 200;
-                attempts++;
-            }
-            while (attempts < 20 && (
-                // Too close to player
-                Math.Sqrt((x - Player.X) * (x - Player.X) + (y - Player.Y) * (y - Player.Y)) < 300 ||
-                // Too close to existing enemies
-                Enemies.Any(e => Math.Sqrt((x - e.X) * (x - e.X) + (y - e.Y) * (y - e.Y)) < 150)
-            ));
+        if (input.AimX != 0 || input.AimY != 0) Player.BarrelAngle = Math.Atan2(input.AimY, input.AimX);
 
-            var enemy = new EnemyTank
+        _fireTimer -= dt;
+        if (input.Fire && _fireTimer <= 0)
+        {
+            Fire(Player, Team.Player, 0);
+            _fireTimer = Player.EffectiveFireInterval;
+        }
+    }
+
+    private void AddXp(int xp)
+    {
+        Player.Xp += xp;
+        int level = PlayerProgression.LevelForXp(Player.Xp);
+        if (level <= Player.Level) return;
+
+        ApplyLevel(Player, level);
+        Player.Hp = Math.Min(Player.MaxHp, Player.Hp + 20);
+        ShowBanner($"Level {level}!", 2);
+        AddEvent(GameEventType.LevelUp, Player.X, Player.Y);
+    }
+
+    // --- Waves and enemies ---
+
+    public static int EnemyCount(int wave) => Math.Min(2 + wave, 12);
+
+    private void UpdateWave(double dt)
+    {
+        if (Enemies.Count > 0) return;
+
+        if (IntermissionTime <= 0)
+        {
+            Score += 100 * Wave;
+            Player.Hp = Math.Min(Player.MaxHp, Player.Hp + (int)(Player.MaxHp * WaveHealFactor));
+            IntermissionTime = IntermissionDuration;
+            ShowBanner($"Wave {Wave} cleared!", 2);
+            AddEvent(GameEventType.WaveCleared, Player.X, Player.Y);
+            return;
+        }
+
+        IntermissionTime -= dt;
+        if (IntermissionTime <= 0)
+        {
+            IntermissionTime = 0;
+            StartWave(Wave + 1);
+        }
+    }
+
+    private void StartWave(int wave)
+    {
+        Wave = wave;
+        var behaviors = AvailableBehaviors(wave);
+        int hp = Math.Min(40 + 10 * (wave - 1), 140);
+
+        for (int i = 0; i < EnemyCount(wave); i++)
+        {
+            var (x, y) = FindFreeSpot(600, 1050, 120);
+            double angle = Math.Atan2(Player.Y - y, Player.X - x);
+            Enemies.Add(new EnemyTank
             {
-                Id = 100 + i,
-                Team = Team.Enemy,
+                Id = _nextId++,
                 X = x,
                 Y = y,
-                Angle = _rand.NextDouble() * Math.PI * 2, // Random initial direction
-                BarrelAngle = _rand.NextDouble() * Math.PI * 2, // Random initial barrel direction
-                Behavior = behaviors[i % behaviors.Length], // Cycle through behaviors for variety
-                StrafeDir = _rand.Next(0, 2) == 0 ? -1 : 1,
-                NextFireTimer = 0.8 + _rand.NextDouble() * 0.6,
-                DecisionTimer = 0.6 + _rand.NextDouble() * 0.8
-            };
-
-            Enemies.Add(enemy);
+                Angle = angle,
+                BarrelAngle = angle,
+                Behavior = behaviors[_random.Next(behaviors.Length)],
+                Side = _random.Next(2) == 0 ? -1 : 1,
+                Speed = Math.Min(90 + 4 * (wave - 1), 130),
+                Hp = hp,
+                MaxHp = hp,
+                FireTimer = 0.5 + _random.NextDouble() * 0.6,
+                FireIntervalFactor = Math.Max(0.6, 1.7 - 0.15 * (wave - 1))
+            });
         }
 
-        // Center camera on player initially
-        CameraX = Math.Clamp(Player.X - GameWidth / 2.0, 0, WorldWidth - GameWidth);
-        CameraY = Math.Clamp(Player.Y - GameHeight / 2.0, 0, WorldHeight - GameHeight);
+        ShowBanner($"Wave {wave}", 2);
+        AddEvent(GameEventType.WaveStart, Player.X, Player.Y);
     }
 
-    public void Update(double dt, Action<Projectile>? onExplosion, Action? onPlayerHit = null)
+    /// <summary>Each of the first waves introduces new behaviour, so the player can get to know it.</summary>
+    private static EnemyBehavior[] AvailableBehaviors(int wave) => wave switch
     {
-        HandleAllies(dt);
-        HandleEnemies(dt);
-        UpdateProjectiles(dt);
-        UpdatePowerUps(dt);
-        CheckCollisions(onExplosion, onPlayerHit);
-        CheckPowerUpCollisions();
-        UpdateEnemyRespawn(dt);
-        UpdateNotifications(dt);
-        ApplySeparation();
-        UpdatePlayerEffects(dt);
-        _fireCooldown -= dt; if (_fireCooldown <= 0) _canFire = true;
-    }
+        1 => [EnemyBehavior.Aggressive, EnemyBehavior.Wanderer],
+        2 => [EnemyBehavior.Aggressive, EnemyBehavior.Wanderer, EnemyBehavior.Circler],
+        3 => [EnemyBehavior.Aggressive, EnemyBehavior.Wanderer, EnemyBehavior.Circler, EnemyBehavior.Flanker, EnemyBehavior.Shy],
+        _ => Enum.GetValues<EnemyBehavior>()
+    };
 
-    public void MovePlayer(double moveX, double moveY, double dt)
+    private void UpdateEnemies(double dt)
     {
-        Player.X += moveX * Player.EffectiveSpeed * dt; Player.Y += moveY * Player.EffectiveSpeed * dt; ClampToWorld(Player);
-
-        // Set body angle based on movement direction
-        if (Math.Abs(moveX) > 0 || Math.Abs(moveY) > 0)
+        foreach (var enemy in Enemies)
         {
-            Player.Angle = Math.Atan2(moveY, moveX);
-        }
-
-        // Update camera to follow player
-        UpdateCamera();
-    }
-
-    public void AimPlayer(double aimX, double aimY)
-    {
-        if (Math.Abs(aimX) > 0 || Math.Abs(aimY) > 0) Player.BarrelAngle = Math.Atan2(aimY, aimX);
-    }
-
-    private void UpdateCamera()
-    {
-        // Camera follows player with buffer from viewport edges
-        double bufferX = GameWidth * 0.45; // Start moving camera when player is 45% from edge
-        double bufferY = GameHeight * 0.45;
-
-        // Get player position relative to current camera
-        double playerScreenX = Player.X - CameraX;
-        double playerScreenY = Player.Y - CameraY;
-
-        // Calculate camera adjustments needed
-        double cameraAdjustX = 0;
-        double cameraAdjustY = 0;
-
-        // Check if player is too close to left edge
-        if (playerScreenX < bufferX)
-        {
-            cameraAdjustX = playerScreenX - bufferX; // Negative value, moves camera left
-        }
-        // Check if player is too close to right edge
-        else if (playerScreenX > GameWidth - bufferX)
-        {
-            cameraAdjustX = playerScreenX - (GameWidth - bufferX); // Positive value, moves camera right
-        }
-
-        // Check if player is too close to top edge
-        if (playerScreenY < bufferY)
-        {
-            cameraAdjustY = playerScreenY - bufferY; // Negative value, moves camera up
-        }
-        // Check if player is too close to bottom edge
-        else if (playerScreenY > GameHeight - bufferY)
-        {
-            cameraAdjustY = playerScreenY - (GameHeight - bufferY); // Positive value, moves camera down
-        }
-
-        // Apply camera adjustments
-        double newCameraX = CameraX + cameraAdjustX;
-        double newCameraY = CameraY + cameraAdjustY;
-
-        // Clamp camera to world bounds
-        CameraX = Math.Clamp(newCameraX, 0, WorldWidth - GameWidth);
-        CameraY = Math.Clamp(newCameraY, 0, WorldHeight - GameHeight);
-    }
-
-    public void TryFirePlayer(Action? onFire)
-    {
-        if (_canFire) { Fire(Player); _canFire = false; _fireCooldown = Player.EffectiveFirCooldown; onFire?.Invoke(); }
-    }
-
-    private void HandleAllies(double dt)
-    {
-        foreach (var ally in Allies) { if (ally.Hp <= 0) continue; AllyAI(ally, dt); }
-    }
-    private void HandleEnemies(double dt)
-    {
-        foreach (var e in Enemies) { if (e.Hp <= 0) continue; EnemyAI(e, dt); }
-    }
-
-    private void AllyAI(AllyTank ally, double dt)
-    {
-        EnemyTank? target = null; double best = double.MaxValue;
-        foreach (var e in Enemies)
-        {
-            if (e.Hp <= 0) continue; double dx = e.X - ally.X; double dy = e.Y - ally.Y; double d2 = dx * dx + dy * dy; if (d2 < best) { best = d2; target = e; }
-        }
-        if (target == null) return;
-        double dxT = target.X - ally.X; double dyT = target.Y - ally.Y; double dist = Math.Sqrt(dxT * dxT + dyT * dyT) + 0.001; double ang = Math.Atan2(dyT, dxT);
-
-        // Set barrel to aim at target
-        ally.BarrelAngle = ang;
-
-        double moveVX = 0, moveVY = 0;
-        if (dist > 150) { moveVX = Math.Cos(ang); moveVY = Math.Sin(ang); }
-        else if (dist < 110) { moveVX = -Math.Cos(ang); moveVY = -Math.Sin(ang); }
-        else { moveVX = Math.Cos(ang + ally.StrafeDir * Math.PI / 2) * 0.8; moveVY = Math.Sin(ang + ally.StrafeDir * Math.PI / 2) * 0.8; }
-        Normalise(ref moveVX, ref moveVY);
-
-        // Set body angle to movement direction
-        if (Math.Abs(moveVX) > 0 || Math.Abs(moveVY) > 0)
-        {
-            ally.Angle = Math.Atan2(moveVY, moveVX);
-        }
-
-        ally.X += moveVX * ally.EffectiveSpeed * dt; ally.Y += moveVY * ally.EffectiveSpeed * dt; ClampToWorld(ally);
-        ally.NextFireTimer -= dt; if (ally.NextFireTimer <= 0) { Fire(ally); ally.NextFireTimer = 0.7 + _rand.NextDouble() * 0.6; }
-    }
-
-    private void EnemyAI(EnemyTank enemy, double dt)
-    {
-        Tank? target = Player.Hp > 0 ? Player : null; double best = target != null ? ((Player.X - enemy.X) * (Player.X - enemy.X) + (Player.Y - enemy.Y) * (Player.Y - enemy.Y)) : double.MaxValue;
-        if (target == null)
-        {
-            foreach (var a in Allies)
+            if (EnemyAi.Update(enemy, Player, Map, _random, dt))
             {
-                if (a.Hp <= 0) continue; double ax = a.X - enemy.X; double ay = a.Y - enemy.Y; double d2 = ax * ax + ay * ay; if (d2 < best) { best = d2; target = a; }
+                Fire(enemy, Team.Enemy, (_random.NextDouble() - 0.5) * 0.14);
             }
         }
-        if (target == null) return;
-        enemy.DecisionTimer -= dt; if (enemy.DecisionTimer <= 0 && (enemy.Behavior == EnemyBehavior.Wanderer || enemy.Behavior == EnemyBehavior.Flanker)) { enemy.RandomDirAngle = _rand.NextDouble() * Math.PI * 2; enemy.DecisionTimer = 0.8 + _rand.NextDouble() * 1.2; }
-        double dx = target.X - enemy.X; double dy = target.Y - enemy.Y; double dist = Math.Sqrt(dx * dx + dy * dy) + 0.001; double targetAngle = Math.Atan2(dy, dx);
+    }
 
-        // Set barrel to aim at target
-        enemy.BarrelAngle = targetAngle;
-
-        double moveVX = 0, moveVY = 0; double desired = 140;
-        switch (enemy.Behavior)
+    private void SeparateTanks()
+    {
+        const double minDistance = TankRadius * 2 + 2;
+        for (int i = 0; i < Enemies.Count; i++)
         {
-            case EnemyBehavior.Aggressive:
-                if (dist > 120) { moveVX = Math.Cos(targetAngle); moveVY = Math.Sin(targetAngle); }
-                else { moveVX = Math.Cos(targetAngle + enemy.StrafeDir * Math.PI / 2) * 0.8; moveVY = Math.Sin(targetAngle + enemy.StrafeDir * Math.PI / 2) * 0.8; }
-                break;
-            case EnemyBehavior.Shy:
-                if (dist < 200) { moveVX = -Math.Cos(targetAngle); moveVY = -Math.Sin(targetAngle); }
-                else if (dist < 260) { moveVX = Math.Cos(targetAngle + enemy.StrafeDir * Math.PI / 2) * 0.6; moveVY = Math.Sin(targetAngle + enemy.StrafeDir * Math.PI / 2) * 0.6; }
-                break;
-            case EnemyBehavior.Circler:
-                if (dist > desired + 30) { moveVX += Math.Cos(targetAngle) * 0.9; moveVY += Math.Sin(targetAngle) * 0.9; }
-                else if (dist < desired - 30) { moveVX -= Math.Cos(targetAngle) * 0.9; moveVY -= Math.Sin(targetAngle) * 0.9; }
-                moveVX += Math.Cos(targetAngle + enemy.StrafeDir * Math.PI / 2); moveVY += Math.Sin(targetAngle + enemy.StrafeDir * Math.PI / 2);
-                break;
-            case EnemyBehavior.Sniper:
-                if (dist < 260) { moveVX = -Math.Cos(targetAngle); moveVY = -Math.Sin(targetAngle); }
-                break;
-            case EnemyBehavior.Wanderer:
-                moveVX = Math.Cos(enemy.RandomDirAngle) * 0.7; moveVY = Math.Sin(enemy.RandomDirAngle) * 0.7; if (dist < 110) { moveVX -= Math.Cos(targetAngle) * 0.5; moveVY -= Math.Sin(targetAngle) * 0.5; }
-                break;
-            case EnemyBehavior.Flanker:
-                double flank = targetAngle + enemy.StrafeDir * Math.PI / 2; moveVX = Math.Cos(flank); moveVY = Math.Sin(flank); if (dist > 180) { moveVX += Math.Cos(targetAngle) * 0.6; moveVY += Math.Sin(targetAngle) * 0.6; }
-                break;
-        }
-        Normalise(ref moveVX, ref moveVY);
-
-        // Set body angle to movement direction
-        if (Math.Abs(moveVX) > 0 || Math.Abs(moveVY) > 0)
-        {
-            enemy.Angle = Math.Atan2(moveVY, moveVX);
-        }
-
-        enemy.X += moveVX * enemy.EffectiveSpeed * dt; enemy.Y += moveVY * enemy.EffectiveSpeed * dt; ClampToWorld(enemy);
-
-        // Only fire when enemy is within engagement range based on their behavior
-        bool inEngagementRange = enemy.Behavior switch
-        {
-            EnemyBehavior.Aggressive => dist <= 200,
-            EnemyBehavior.Shy => dist <= 260,
-            EnemyBehavior.Circler => dist <= 170,
-            EnemyBehavior.Sniper => dist <= 300,
-            EnemyBehavior.Wanderer => dist <= 150,
-            EnemyBehavior.Flanker => dist <= 200,
-            _ => false
-        };
-
-        enemy.NextFireTimer -= dt;
-        if (enemy.NextFireTimer <= 0 && inEngagementRange)
-        {
-            Fire(enemy);
-            enemy.NextFireTimer = enemy.Behavior == EnemyBehavior.Sniper ? 1.3 + _rand.NextDouble() * 1.0 : 0.8 + _rand.NextDouble() * 0.7;
+            Separate(Player, Enemies[i], minDistance);
+            for (int j = i + 1; j < Enemies.Count; j++) Separate(Enemies[i], Enemies[j], minDistance);
         }
     }
 
-    public void Fire(Tank t)
+    private void Separate(Tank a, Tank b, double minDistance)
     {
-        // Always use barrel angle for firing direction
-        double fireAngle = t.BarrelAngle;
-        Projectiles.Add(new Projectile { X = t.X + Math.Cos(fireAngle) * 20, Y = t.Y + Math.Sin(fireAngle) * 20, Angle = fireAngle, Speed = 300, OwnerTeam = t.Team });
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance >= minDistance) return;
+        if (distance < 0.01) (dx, dy, distance) = (1, 0, 1);
+
+        double push = (minDistance - distance) / 2;
+        Map.Move(a, -dx / distance * push, -dy / distance * push, TankRadius);
+        Map.Move(b, dx / distance * push, dy / distance * push, TankRadius);
+    }
+
+    // --- Projectiles ---
+
+    private void Fire(Tank tank, Team team, double spread)
+    {
+        double angle = tank.BarrelAngle + spread;
+        bool byPlayer = team == Team.Player;
+        var projectile = new Projectile
+        {
+            X = tank.X + Math.Cos(angle) * MuzzleDistance,
+            Y = tank.Y + Math.Sin(angle) * MuzzleDistance,
+            Angle = angle,
+            Speed = byPlayer ? PlayerProjectileSpeed : EnemyProjectileSpeed,
+            RemainingRange = byPlayer ? PlayerProjectileRange : EnemyProjectileRange,
+            OwnerTeam = team
+        };
+        Projectiles.Add(projectile);
+        AddEvent(byPlayer ? GameEventType.PlayerFire : GameEventType.EnemyFire, projectile.X, projectile.Y);
     }
 
     private void UpdateProjectiles(double dt)
     {
-        for (int i = Projectiles.Count - 1; i >= 0; i--)
+        foreach (var projectile in Projectiles)
         {
-            var pr = Projectiles[i]; pr.X += Math.Cos(pr.Angle) * pr.Speed * dt; pr.Y += Math.Sin(pr.Angle) * pr.Speed * dt;
-            if (pr.X < 0 || pr.Y < 0 || pr.X > WorldWidth || pr.Y > WorldHeight) Projectiles.RemoveAt(i);
+            double distance = projectile.Speed * dt;
+            projectile.X += Math.Cos(projectile.Angle) * distance;
+            projectile.Y += Math.Sin(projectile.Angle) * distance;
+            projectile.RemainingRange -= distance;
+
+            if (projectile.RemainingRange <= 0)
+            {
+                projectile.IsSpent = true;
+            }
+            else if (!Map.IsFree(projectile.X, projectile.Y, 1))
+            {
+                projectile.IsSpent = true;
+                AddEvent(GameEventType.WallHit, projectile.X, projectile.Y);
+            }
         }
     }
 
-    private void CheckCollisions(Action<Projectile>? onExplosion, Action? onPlayerHit)
+    private void ResolveHits()
     {
-        for (int i = Projectiles.Count - 1; i >= 0; i--)
+        for (int i = 0; i < Projectiles.Count; i++)
         {
-            var pr = Projectiles[i];
-            if (Player.Hp > 0 && pr.OwnerTeam != Player.Team && Hit(pr, Player))
+            for (int j = i + 1; j < Projectiles.Count; j++)
             {
-                // Apply shield effect - reduce damage if shield is active
-                int damage = Player.ShieldTime > 0 ? 5 : 10;
-                Player.Hp -= damage;
-                onExplosion?.Invoke(pr);
-                onPlayerHit?.Invoke();
-                Projectiles.RemoveAt(i);
-                continue;
-            }
-            bool removed = false;
-            for (int a = 0; a < Allies.Count && !removed; a++)
-            {
-                var ally = Allies[a]; if (ally.Hp <= 0 || ally.Team == pr.OwnerTeam) continue; if (Hit(pr, ally)) { ally.Hp -= 10; onExplosion?.Invoke(pr); Projectiles.RemoveAt(i); removed = true; }
-            }
-            if (removed) continue;
-            for (int e = 0; e < Enemies.Count && !removed; e++)
-            {
-                var en = Enemies[e];
-                if (en.Hp <= 0 || en.Team == pr.OwnerTeam) continue;
-                if (Hit(pr, en))
-                {
-                    en.Hp -= 10;
-                    onExplosion?.Invoke(pr);
-                    Projectiles.RemoveAt(i);
-                    removed = true;
-
-                    // Award XP if enemy was killed by player projectile
-                    if (en.Hp <= 0 && pr.OwnerTeam == Team.Player)
-                    {
-                        AddXp(10); // 10 XP per enemy kill
-                    }
-                }
+                var a = Projectiles[i];
+                var b = Projectiles[j];
+                if (a.IsSpent || b.IsSpent || a.OwnerTeam == b.OwnerTeam || !IsNear(a.X, a.Y, b.X, b.Y, 10)) continue;
+                a.IsSpent = b.IsSpent = true;
+                AddEvent(GameEventType.Hit, a.X, a.Y);
             }
         }
 
-        // Check for bullet-to-bullet collisions
-        for (int i = Projectiles.Count - 1; i >= 0; i--)
+        foreach (var projectile in Projectiles)
         {
-            for (int j = i - 1; j >= 0; j--)
-            {
-                var pr1 = Projectiles[i];
-                var pr2 = Projectiles[j];
-                if (pr1.OwnerTeam != pr2.OwnerTeam && Hit(pr1, pr2))
-                {
-                    onExplosion?.Invoke(pr1);
-                    onExplosion?.Invoke(pr2);
-                    Projectiles.RemoveAt(i);
-                    Projectiles.RemoveAt(j);
-                    break; // Exit inner loop since pr1 is already removed
-                }
-            }
+            if (projectile.IsSpent) continue;
+            if (projectile.OwnerTeam == Team.Enemy) HitPlayer(projectile);
+            else HitEnemy(projectile);
         }
+
+        Projectiles.RemoveAll(p => p.IsSpent);
+        Enemies.RemoveAll(e => !e.IsAlive);
     }
 
-    private void ApplySeparation()
+    private void HitPlayer(Projectile projectile)
     {
-        double minDist = 36; var all = new List<Tank>(); all.AddRange(Allies); all.AddRange(Enemies);
-        for (int i = 0; i < all.Count; i++)
+        if (!Player.IsAlive || !IsNear(projectile.X, projectile.Y, Player.X, Player.Y, HitRadius)) return;
+
+        projectile.IsSpent = true;
+        Player.Hp = Math.Max(0, Player.Hp - (Player.ShieldTime > 0 ? ProjectileDamage / 2 : ProjectileDamage));
+        AddEvent(GameEventType.PlayerHit, projectile.X, projectile.Y);
+        if (Player.IsAlive) return;
+
+        Phase = GamePhase.GameOver;
+        Banner = "";
+        AddEvent(GameEventType.GameOver, Player.X, Player.Y);
+    }
+
+    private void HitEnemy(Projectile projectile)
+    {
+        foreach (var enemy in Enemies)
         {
-            var a = all[i]; if (a.Hp <= 0) continue;
-            for (int j = i + 1; j < all.Count; j++)
+            if (!enemy.IsAlive || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, HitRadius)) continue;
+
+            projectile.IsSpent = true;
+            enemy.Hp = Math.Max(0, enemy.Hp - ProjectileDamage);
+            if (enemy.IsAlive)
             {
-                var b = all[j]; if (b.Hp <= 0) continue; double dx = b.X - a.X; double dy = b.Y - a.Y; double d2 = dx * dx + dy * dy; if (d2 < 0.01) { dx = 0.5; dy = 0; d2 = 0.25; }
-                double d = Math.Sqrt(d2); if (d < minDist)
-                {
-                    double push = (minDist - d) / 2; double nx = dx / d; double ny = dy / d; a.X -= nx * push; a.Y -= ny * push; b.X += nx * push; b.Y += ny * push; ClampToWorld(a); ClampToWorld(b);
-                }
+                AddEvent(GameEventType.Hit, projectile.X, projectile.Y);
+                return;
             }
+
+            AddEvent(GameEventType.Kill, enemy.X, enemy.Y);
+            Score += 50 + 10 * Wave;
+            AddXp(KillXp);
+            if (_random.NextDouble() < PowerUpDropChance) AddPowerUp(enemy.X, enemy.Y);
+            return;
         }
     }
 
-    private bool Hit(Projectile pr, Tank t) => (pr.X - t.X) * (pr.X - t.X) + (pr.Y - t.Y) * (pr.Y - t.Y) < 22 * 22;
-
-    private bool Hit(Projectile pr1, Projectile pr2) => (pr1.X - pr2.X) * (pr1.X - pr2.X) + (pr1.Y - pr2.Y) * (pr1.Y - pr2.Y) < 8 * 8;
+    // --- Power-ups ---
 
     private void UpdatePowerUps(double dt)
     {
-        // Spawn power-ups at random intervals (every 4-8 seconds)
-        _powerUpSpawnTimer -= dt;
-        if (_powerUpSpawnTimer <= 0 && PowerUps.Count < 6) // Max 6 power-ups on field
-        {
-            SpawnRandomPowerUp();
-            _powerUpSpawnTimer = 4.0 + _rand.NextDouble() * 4.0; // 4-8 seconds
-        }
+        foreach (var powerUp in PowerUps) powerUp.RemainingTime -= dt;
+        PowerUps.RemoveAll(p => p.RemainingTime <= 0);
 
-        // Remove expired power-ups
         for (int i = PowerUps.Count - 1; i >= 0; i--)
         {
             var powerUp = PowerUps[i];
-            powerUp.Duration -= dt;
-            if (powerUp.Duration <= 0)
-            {
-                PowerUps.RemoveAt(i);
-            }
+            if (!IsNear(powerUp.X, powerUp.Y, Player.X, Player.Y, 32)) continue;
+            PowerUps.RemoveAt(i);
+            Collect(powerUp);
         }
+
+        _powerUpTimer -= dt;
+        if (_powerUpTimer > 0) return;
+        _powerUpTimer = 7 + _random.NextDouble() * 5;
+        var (x, y) = FindFreeSpot(200, 700, 0);
+        AddPowerUp(x, y);
     }
 
-    private void SpawnRandomPowerUp()
+    private void AddPowerUp(double x, double y)
     {
-        // Find a position not too close to player or enemies
-        double x, y;
-        int attempts = 0;
-        do
-        {
-            x = _rand.NextDouble() * (WorldWidth - 400) + 200;
-            y = _rand.NextDouble() * (WorldHeight - 400) + 200;
-            attempts++;
-        }
-        while (attempts < 20 && (
-            // Too close to player
-            Math.Sqrt((x - Player.X) * (x - Player.X) + (y - Player.Y) * (y - Player.Y)) < 200 ||
-            // Too close to enemies
-            Enemies.Any(e => e.Hp > 0 && Math.Sqrt((x - e.X) * (x - e.X) + (y - e.Y) * (y - e.Y)) < 150) ||
-            // Too close to existing power-ups
-            PowerUps.Any(p => Math.Sqrt((x - p.X) * (x - p.X) + (y - p.Y) * (y - p.Y)) < 100)
-        ));
-
-        // Random power-up type
+        if (PowerUps.Count >= MaxPowerUps) return;
         var types = Enum.GetValues<PowerUpType>();
-        var powerUp = new PowerUp
-        {
-            Id = _nextPowerUpId++,
-            X = x,
-            Y = y,
-            Type = types[_rand.Next(types.Length)],
-            SpawnTime = 0,
-            Duration = 60.0 // 60 seconds on battlefield
-        };
-
-        PowerUps.Add(powerUp);
+        PowerUps.Add(new PowerUp { Id = _nextId++, X = Math.Round(x), Y = Math.Round(y), Type = types[_random.Next(types.Length)], RemainingTime = PowerUpLifetime });
     }
 
-    private void CheckPowerUpCollisions()
-    {
-        for (int i = PowerUps.Count - 1; i >= 0; i--)
-        {
-            var powerUp = PowerUps[i];
-            double dx = powerUp.X - Player.X;
-            double dy = powerUp.Y - Player.Y;
-            double distanceSquared = dx * dx + dy * dy;
-
-            // Collision radius of 25 pixels
-            if (distanceSquared < 25 * 25)
-            {
-                ApplyPowerUpToPlayer(powerUp);
-                PowerUps.RemoveAt(i);
-            }
-        }
-    }
-
-    private void ApplyPowerUpToPlayer(PowerUp powerUp)
+    private void Collect(PowerUp powerUp)
     {
         switch (powerUp.Type)
         {
-            case PowerUpType.Health:
-                Player.Hp = Math.Min(100 + (Player.Level - 1) * 10, Player.Hp + 30); // Restore 30 HP, max based on level
-                break;
-            case PowerUpType.Shield:
-                Player.ShieldTime = 15.0; // 15 seconds of shield
-                break;
-            case PowerUpType.FirePower:
-                Player.FirePowerTime = 12.0; // 12 seconds of faster firing
-                break;
-            case PowerUpType.Speed:
-                Player.SpeedBoostTime = 10.0; // 10 seconds of speed boost
-                break;
+            case PowerUpType.Health: Player.Hp = Math.Min(Player.MaxHp, Player.Hp + 30); break;
+            case PowerUpType.Shield: Player.ShieldTime = 15; break;
+            case PowerUpType.FirePower: Player.FirePowerTime = 12; break;
+            case PowerUpType.Speed: Player.SpeedBoostTime = 10; break;
         }
 
-        // Award XP for collecting power-up
-        AddXp(5); // 5 XP per power-up collected
+        Score += 25;
+        AddEvent(GameEventType.PowerUp, powerUp.X, powerUp.Y);
+        AddXp(PowerUpXp);
     }
 
-    private void UpdatePlayerEffects(double dt)
+    // --- Helpers ---
+
+    /// <summary>Finds a spot outside the walls, preferably at the given distance from the player.</summary>
+    private (double X, double Y) FindFreeSpot(double minDistance, double maxDistance, double enemyClearance)
     {
-        // Countdown power-up effects
-        if (Player.ShieldTime > 0) Player.ShieldTime -= dt;
-        if (Player.FirePowerTime > 0) Player.FirePowerTime -= dt;
-        if (Player.SpeedBoostTime > 0) Player.SpeedBoostTime -= dt;
-
-        // Clamp to zero
-        if (Player.ShieldTime < 0) Player.ShieldTime = 0;
-        if (Player.FirePowerTime < 0) Player.FirePowerTime = 0;
-        if (Player.SpeedBoostTime < 0) Player.SpeedBoostTime = 0;
-    }
-
-    private void ClampToWorld(Tank t)
-    {
-        // Clamp to world bounds
-        t.X = Math.Clamp(t.X, 20, WorldWidth - 20);
-        t.Y = Math.Clamp(t.Y, 20, WorldHeight - 20);
-    }
-
-    private static void Normalise(ref double x, ref double y)
-    {
-        double mag = Math.Sqrt(x * x + y * y); if (mag > 0.001) { x /= mag; y /= mag; }
-    }
-
-    // XP and Level Management
-    public void AddXp(int xp)
-    {
-        var oldLevel = Player.Level;
-        Player.Xp += xp;
-        Player.Level = CalculateLevel(Player.Xp);
-
-        // Show XP gain notification
-        LastXpGain = $"+{xp} XP";
-        _xpDisplayTimer = 2.0; // Show for 2 seconds
-
-        // Apply level benefits if leveled up
-        if (Player.Level > oldLevel)
+        (double X, double Y)? fallback = null;
+        for (int attempt = 0; attempt < 200 || fallback is null; attempt++)
         {
-            LastLevelUp = $"LEVEL UP! Level {Player.Level}";
-            _levelUpDisplayTimer = 3.0; // Show for 3 seconds
-            ApplyLevelBenefits();
+            double x = _random.NextDouble() * WorldSize, y = _random.NextDouble() * WorldSize;
+            if (!Map.IsFree(x, y, TankRadius + 12)) continue;
+
+            double dx = x - Player.X, dy = y - Player.Y;
+            double distance = Math.Sqrt(dx * dx + dy * dy);
+            if (distance < minDistance) continue;
+            fallback ??= (x, y);
+            if (distance <= maxDistance && !Enemies.Any(e => IsNear(x, y, e.X, e.Y, enemyClearance))) return (x, y);
         }
+        return fallback.Value;
     }
 
-    public int CalculateLevel(int xp)
+    private void ShowBanner(string text, double duration)
     {
-        // Level = 1 + floor(XP / 50), so levels at 0, 50, 100, 150, 200, etc.
-        return 1 + (xp / 50);
+        Banner = text;
+        _bannerTimer = duration;
     }
 
-    public int GetXpForNextLevel()
-    {
-        return Player.Level * 50;
-    }
+    private void AddEvent(GameEventType type, double x, double y) => _events.Add(new GameEvent(type, Math.Round(x, 1), Math.Round(y, 1)));
 
-    public int GetXpProgressInCurrentLevel()
-    {
-        return Player.Xp - ((Player.Level - 1) * 50);
-    }
+    private static bool IsNear(double x1, double y1, double x2, double y2, double distance) =>
+        (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2) < distance * distance;
 
-    private void ApplyLevelBenefits()
-    {
-        // Increase max HP by 10 per level, restore to full
-        int baseHp = 100 + (Player.Level - 1) * 10;
-        Player.Hp = Math.Min(Player.Hp + 20, baseHp); // Heal 20 HP on level up, cap at max
-
-        // Increase speed by 5 per level
-        Player.Speed = 110 + (Player.Level - 1) * 5;
-
-        // Decrease firing cooldown by 0.02 per level (faster firing)
-        Player.BasePowerCooldown = Math.Max(0.15, 0.35 - (Player.Level - 1) * 0.02);
-    }
-
-    // Enemy Respawn System
-    private void UpdateEnemyRespawn(double dt)
-    {
-        _enemyRespawnTimer -= dt;
-
-        int livingEnemies = Enemies.Count(e => e.Hp > 0);
-        if (_enemyRespawnTimer <= 0 && livingEnemies < _maxEnemies)
-        {
-            SpawnNewEnemy();
-            _enemyRespawnTimer = _enemyRespawnInterval;
-        }
-    }
-
-    private void SpawnNewEnemy()
-    {
-        var behaviors = new[] { EnemyBehavior.Aggressive, EnemyBehavior.Shy, EnemyBehavior.Circler, EnemyBehavior.Sniper, EnemyBehavior.Wanderer, EnemyBehavior.Flanker };
-
-        double x, y;
-        int attempts = 0;
-
-        // Find a position that's not too close to player or other living enemies
-        do
-        {
-            x = _rand.NextDouble() * (WorldWidth - 400) + 200; // 200 margin from edges
-            y = _rand.NextDouble() * (WorldHeight - 400) + 200;
-            attempts++;
-        }
-        while (attempts < 20 && (
-            // Too close to player
-            Math.Sqrt((x - Player.X) * (x - Player.X) + (y - Player.Y) * (y - Player.Y)) < 350 ||
-            // Too close to existing living enemies
-            Enemies.Any(e => e.Hp > 0 && Math.Sqrt((x - e.X) * (x - e.X) + (y - e.Y) * (y - e.Y)) < 200)
-        ));
-
-        var enemy = new EnemyTank
-        {
-            Id = 100 + Enemies.Count,
-            Team = Team.Enemy,
-            X = x,
-            Y = y,
-            Angle = _rand.NextDouble() * Math.PI * 2,
-            BarrelAngle = _rand.NextDouble() * Math.PI * 2,
-            Behavior = behaviors[_rand.Next(behaviors.Length)],
-            StrafeDir = _rand.Next(0, 2) == 0 ? -1 : 1,
-            NextFireTimer = 0.8 + _rand.NextDouble() * 0.6,
-            DecisionTimer = 0.6 + _rand.NextDouble() * 0.8
-        };
-
-        Enemies.Add(enemy);
-    }
-
-    // Update notification timers
-    private void UpdateNotifications(double dt)
-    {
-        _xpDisplayTimer -= dt;
-        _levelUpDisplayTimer -= dt;
-
-        if (_xpDisplayTimer <= 0) LastXpGain = "";
-        if (_levelUpDisplayTimer <= 0) LastLevelUp = "";
-    }
+    private static TankView ToView(Tank tank, string kind, bool shielded) => new(
+        tank.Id, Math.Round(tank.X, 1), Math.Round(tank.Y, 1), Math.Round(tank.Angle, 3), Math.Round(tank.BarrelAngle, 3),
+        tank.Hp, tank.MaxHp, kind, shielded);
 }

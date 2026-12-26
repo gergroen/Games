@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Playwright;
-using Microsoft.Playwright.MSTest;
 using static Microsoft.Playwright.Assertions;
 
 namespace Games.E2ETests;
@@ -9,110 +11,96 @@ namespace Games.E2ETests;
 public class PWATests : BaseE2ETest
 {
     [TestMethod]
-    public async Task Manifest_ShouldBeAccessible()
+    public async Task Manifest_ShouldStayWithinTheSite()
     {
-        await Page.GotoAsync(BaseUrl);
+        await OpenGame();
 
-        // Check that the manifest.json is accessible
-        var manifestResponse = await Page.Context.APIRequest.GetAsync($"{BaseUrl}/manifest.json");
-        Assert.IsTrue(manifestResponse.Ok, "Manifest should be accessible");
-
-        var manifestContent = await manifestResponse.TextAsync();
-        Assert.IsTrue(manifestContent.Contains("Games"), "Manifest should contain app name");
-        Assert.IsTrue(manifestContent.Contains("start_url"), "Manifest should have start_url");
-        Assert.IsTrue(manifestContent.Contains("icons"), "Manifest should contain icons");
-    }
-
-    [TestMethod]
-    public async Task ServiceWorker_ShouldBeRegistered()
-    {
-        await Page.GotoAsync(BaseUrl);
-
-        // Wait for the service worker to be registered
-        await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-
-        // Check if service worker is registered
-        var isServiceWorkerRegistered = await Page.EvaluateAsync<bool>(@"
-            () => {
-                return 'serviceWorker' in navigator && navigator.serviceWorker.controller !== null;
+        var problem = await Page.EvaluateAsync<string>("""
+            async () => {
+                const url = document.querySelector('link[rel=manifest]').href;
+                const manifest = await (await fetch(url)).json();
+                for (const key of ['start_url', 'scope'])
+                    if (new URL(manifest[key], url).href !== document.baseURI) return `${key}: ${manifest[key]}`;
+                for (const icon of manifest.icons)
+                    if (!(await fetch(new URL(icon.src, url))).ok) return `icon: ${icon.src}`;
+                return '';
             }
-        ");
+            """);
 
-        // Note: In test environments, service worker may not register immediately
-        // This test verifies the registration attempt rather than requiring success
-        var serviceWorkerSupported = await Page.EvaluateAsync<bool>(@"
-            () => {
-                return 'serviceWorker' in navigator;
-            }
-        ");
-
-        Assert.IsTrue(serviceWorkerSupported, "Service Worker should be supported in the browser");
+        Assert.AreEqual("", problem);
     }
 
     [TestMethod]
-    public async Task AppIcons_ShouldBeAccessible()
+    public async Task Game_ShouldWork_WithoutAConnection()
     {
-        // Test that app icons are accessible
-        var iconResponse = await Page.Context.APIRequest.GetAsync($"{BaseUrl}/icon-192.png");
-        Assert.IsTrue(iconResponse.Ok, "App icon should be accessible");
+        var site = await TestSite.StartAsync(TestSite.PublishedFiles);
+        await using (site) await InstallServiceWorker(site);
 
-        var faviconResponse = await Page.Context.APIRequest.GetAsync($"{BaseUrl}/favicon.png");
-        Assert.IsTrue(faviconResponse.Ok, "Favicon should be accessible");
+        // The server is gone now
+        await Page.GotoAsync(site.Url + "tanks");
+        await Expect(StartButton).ToBeEnabledAsync();
+        await StartButton.ClickAsync();
+        await WaitForPhase("Playing");
+        Assert.IsTrue(await Page.EvaluateAsync<bool>("[...document.styleSheets].every(s => s.cssRules.length > 0)"));
     }
 
     [TestMethod]
-    public async Task OfflineSupport_ShouldShowAppropriateMessage()
+    public async Task NewVersion_ShouldReach_ReturningPlayers()
     {
-        // First visit the tanks page while online to cache it
-        await Page.GotoAsync($"{BaseUrl}/tanks");
-        await WaitForBlazorToLoad();
-
-        // Wait for the service worker to potentially cache the page
-        await Page.WaitForTimeoutAsync(2000);
-
-        // Now test offline behavior - go back to home first
-        await Page.GotoAsync(BaseUrl);
-
-        // Simulate offline state
-        await Page.Context.SetOfflineAsync(true);
-
+        var folder = Directory.CreateTempSubdirectory("games-e2e-").FullName;
         try
         {
-            // Try to reload the current page while offline (which should work from cache)
-            await Page.ReloadAsync();
+            CopyFolder(TestSite.PublishedFiles, folder);
+            await using var site = await TestSite.StartAsync(folder);
+            await InstallServiceWorker(site);
 
-            // The service worker should handle this gracefully
-            // We check that the page loads (even if from cache) or shows an appropriate offline message
-            var pageContent = await Page.TextContentAsync("body");
-            Assert.IsNotNull(pageContent, "Page should display content even when offline");
-        }
-        catch (PlaywrightException)
-        {
-            // If offline navigation fails completely, that's acceptable - 
-            // the important thing is that the service worker is properly configured
-            // This test validates the offline handling attempt rather than requiring perfect offline functionality
+            await PublishNewVersion(folder);
+            await Page.ReloadAsync();
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Update now" }).ClickAsync();
+
+            await Page.WaitForFunctionAsync("() => getComputedStyle(document.documentElement).getPropertyValue('--test-version').trim() === '2'");
+            await Expect(StartButton).ToBeEnabledAsync();
+            Assert.AreEqual(1, await Page.EvaluateAsync<int>("caches.keys().then(keys => keys.length)"), "The old files must be removed");
         }
         finally
         {
-            // Reset online state
-            await Page.Context.SetOfflineAsync(false);
+            Directory.Delete(folder, true);
         }
     }
 
-    [TestMethod]
-    public async Task InstallPrompt_ShouldBeAvailable()
+    private async Task InstallServiceWorker(TestSite site)
     {
-        await Page.GotoAsync(BaseUrl);
+        await Page.GotoAsync(site.Url);
+        await Page.EvaluateAsync("() => navigator.serviceWorker.ready");
+        await Page.ReloadAsync();
+        await Expect(StartButton).ToBeEnabledAsync();
+        Assert.IsTrue(await Page.EvaluateAsync<bool>("navigator.serviceWorker.controller !== null"));
+    }
 
-        // Check if the app meets PWA installability criteria
-        var hasPWAFeatures = await Page.EvaluateAsync<bool>(@"
-            () => {
-                // Check for basic PWA features
-                return 'serviceWorker' in navigator && 
-                       document.querySelector('link[rel=""manifest""]') !== null;
-            }
-        ");
+    /// <summary>Changes a stylesheet and the list of files, just like a new release does.</summary>
+    private static async Task PublishNewVersion(string folder)
+    {
+        const string changedFile = "css/app.css";
+        var path = Path.Combine(folder, changedFile);
+        await File.AppendAllTextAsync(path, "\n:root { --test-version: 2; }\n");
+        var hash = "sha256-" + Convert.ToBase64String(SHA256.HashData(await File.ReadAllBytesAsync(path)));
 
-        Assert.IsTrue(hasPWAFeatures, "App should have basic PWA features for installability");
+        var listPath = Path.Combine(folder, "service-worker-assets.js");
+        var script = await File.ReadAllTextAsync(listPath);
+        int start = script.IndexOf('{'), end = script.LastIndexOf('}') + 1;
+        var list = JsonNode.Parse(script[start..end])!;
+        list["version"] = "test-version-2";
+        list["assets"]!.AsArray().Single(a => (string?)a!["url"] == changedFile)!["hash"] = hash;
+        await File.WriteAllTextAsync(listPath, script[..start] + list.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + script[end..]);
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 }

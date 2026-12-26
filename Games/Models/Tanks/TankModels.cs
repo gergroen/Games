@@ -1,68 +1,84 @@
+using System.Text.Json.Serialization;
+
 namespace Games.Models.Tanks;
 
-public enum Team { Player = 0, Ally = 1, Enemy = 2 }
+[JsonConverter(typeof(JsonStringEnumConverter<Team>))]
+public enum Team { Player, Enemy }
+
+[JsonConverter(typeof(JsonStringEnumConverter<EnemyBehavior>))]
 public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker }
 
-public class Tank
+[JsonConverter(typeof(JsonStringEnumConverter<PowerUpType>))]
+public enum PowerUpType { Health, Shield, FirePower, Speed }
+
+[JsonConverter(typeof(JsonStringEnumConverter<GamePhase>))]
+public enum GamePhase { Ready, Playing, Paused, GameOver }
+
+[JsonConverter(typeof(JsonStringEnumConverter<GameEventType>))]
+public enum GameEventType { PlayerFire, EnemyFire, Hit, WallHit, Kill, PlayerHit, PowerUp, WaveStart, WaveCleared, LevelUp, GameOver }
+
+/// <summary>Something that happened during a frame and that the renderer or the audio reacts to.</summary>
+public readonly record struct GameEvent(GameEventType Type, double X, double Y);
+
+/// <summary>Combined player input for one frame. Move and aim are vectors; a zero aim keeps the barrel where it is.</summary>
+public readonly record struct PlayerInput(double MoveX, double MoveY, double AimX, double AimY, bool Fire);
+
+/// <summary>A solid wall. X and Y are the top-left corner.</summary>
+public readonly record struct Obstacle(double X, double Y, double Width, double Height);
+
+public abstract class Tank
 {
+    /// <summary>A badly damaged tank still drives at this share of its speed.</summary>
+    public const double MinSpeedFactor = 0.6;
+
     public int Id { get; set; }
-    public Team Team { get; set; }
-    public double X { get; set; } = 100;
-    public double Y { get; set; } = 200;
-    public double Angle { get; set; } = 0;
-    public double BarrelAngle { get; set; } = 0;
-    public double Speed { get; set; } = 110;
-    public int Hp { get; set; } = 100;
-    public bool IsPlayer { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Angle { get; set; }
+    public double BarrelAngle { get; set; }
+    public double Speed { get; set; }
+    public int Hp { get; set; }
+    public int MaxHp { get; set; }
 
-    // Power-up effects
-    public double ShieldTime { get; set; } = 0; // Remaining shield time
-    public double FirePowerTime { get; set; } = 0; // Remaining fire power boost time
-    public double SpeedBoostTime { get; set; } = 0; // Remaining speed boost time
-    public double BasePowerCooldown { get; set; } = 0.35; // Base firing cooldown
+    public bool IsAlive => Hp > 0;
 
-    /// <summary>
-    /// Gets the effective speed based on current HP and speed boosts. Tanks move slower as they take damage.
-    /// </summary>
-    public double EffectiveSpeed
-    {
-        get
-        {
-            // Calculate max HP based on level for player tanks
-            double maxHp = IsPlayer && this is PlayerTank player ? 100 + (player.Level - 1) * 10 : 100;
-            return Speed * (Hp / maxHp) * (SpeedBoostTime > 0 ? 1.5 : 1.0);
-        }
-    }
-
-    /// <summary>
-    /// Gets the effective firing cooldown with fire power boost.
-    /// </summary>
-    public double EffectiveFirCooldown => FirePowerTime > 0 ? BasePowerCooldown * 0.5 : BasePowerCooldown;
+    public virtual double EffectiveSpeed =>
+        Speed * (MinSpeedFactor + (1 - MinSpeedFactor) * Math.Clamp((double)Hp / MaxHp, 0, 1));
 }
 
 public class PlayerTank : Tank
 {
-    public int Xp { get; set; } = 0;
+    public int Xp { get; set; }
     public int Level { get; set; } = 1;
+    public double FireInterval { get; set; }
 
-    public PlayerTank() { Team = Team.Player; IsPlayer = true; }
-}
+    // Remaining time of the power-up effects, in seconds
+    public double ShieldTime { get; set; }
+    public double FirePowerTime { get; set; }
+    public double SpeedBoostTime { get; set; }
 
-public class AllyTank : Tank
-{
-    public double NextFireTimer { get; set; } = 1;
-    public double StrafeDir { get; set; } = 1;
-    public AllyTank() { Team = Team.Ally; Speed = 105; }
+    public override double EffectiveSpeed => base.EffectiveSpeed * (SpeedBoostTime > 0 ? 1.5 : 1);
+    public double EffectiveFireInterval => FirePowerTime > 0 ? FireInterval * 0.5 : FireInterval;
 }
 
 public class EnemyTank : Tank
 {
-    public double NextFireTimer { get; set; } = 1;
-    public EnemyBehavior Behavior { get; set; } = EnemyBehavior.Aggressive;
-    public double StrafeDir { get; set; } = 1;
-    public double DecisionTimer { get; set; } = 1;
-    public double RandomDirAngle { get; set; } = 0;
-    public EnemyTank() { Team = Team.Enemy; Speed = 100; }
+    public EnemyBehavior Behavior { get; set; }
+
+    /// <summary>1 or -1: the side this tank strafes to and prefers when it drives around a wall.</summary>
+    public int Side { get; set; } = 1;
+
+    public double FireTimer { get; set; }
+    public double FireIntervalFactor { get; set; } = 1;
+    public double WanderTimer { get; set; }
+    public double WanderAngle { get; set; }
+    public double StuckTime { get; set; }
+
+    /// <summary>The direction it drives in; null when every direction is blocked.</summary>
+    public double? Heading { get; set; }
+
+    /// <summary>Time until it looks for a new heading.</summary>
+    public double SteerTimer { get; set; }
 }
 
 public class Projectile
@@ -71,10 +87,10 @@ public class Projectile
     public double Y { get; set; }
     public double Angle { get; set; }
     public double Speed { get; set; }
+    public double RemainingRange { get; set; }
     public Team OwnerTeam { get; set; }
+    public bool IsSpent { get; set; }
 }
-
-public enum PowerUpType { Health, Shield, FirePower, Speed }
 
 public class PowerUp
 {
@@ -82,6 +98,5 @@ public class PowerUp
     public double X { get; set; }
     public double Y { get; set; }
     public PowerUpType Type { get; set; }
-    public double SpawnTime { get; set; }
-    public double Duration { get; set; } = 60.0; // How long it stays on battlefield
+    public double RemainingTime { get; set; }
 }

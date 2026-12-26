@@ -1,83 +1,40 @@
-using System.Net.Http;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Net;
+using System.Text.RegularExpressions;
 
 namespace Games.E2ETests;
 
+/// <summary>Checks the published files without a browser.</summary>
 [TestClass]
-public class SmokeTests
+public partial class SmokeTests
 {
-    private const string BaseUrl = "http://localhost:5080";
-    private static readonly HttpClient httpClient = new();
+    private static readonly HttpClient Http = new();
+    private static string BaseUrl => TestRun.Site.Url;
 
     [TestMethod]
-    public async Task Application_ShouldRespond()
+    public async Task IndexPage_ShouldOnlyReferToExistingFiles()
     {
-        try
+        var index = await Http.GetStringAsync(BaseUrl);
+        var links = Links().Matches(index).Select(m => m.Groups[1].Value).Where(l => l != "." && !l.StartsWith('/')).ToList();
+
+        Assert.IsGreaterThan(5, links.Count);
+        foreach (var link in links)
         {
-            var response = await httpClient.GetAsync(BaseUrl);
-            Assert.IsTrue(response.IsSuccessStatusCode,
-                $"Application should respond successfully. Status: {response.StatusCode}");
-        }
-        catch (HttpRequestException ex)
-        {
-            Assert.Fail($"Failed to connect to application at {BaseUrl}: {ex.Message}");
+            var response = await Http.GetAsync(BaseUrl + link);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, link);
         }
     }
 
     [TestMethod]
-    public async Task Application_ShouldServeIndexPage()
+    [DataRow("tanks")]
+    [DataRow("about")]
+    public async Task DeepLink_ShouldServeTheApp(string path)
     {
-        try
-        {
-            var response = await httpClient.GetAsync(BaseUrl);
-            var content = await response.Content.ReadAsStringAsync();
+        // GitHub Pages answers with status 404 here, but with a page that starts the app
+        var response = await Http.GetAsync(BaseUrl + path);
 
-            Assert.IsTrue(response.IsSuccessStatusCode,
-                $"Index page should load successfully. Status: {response.StatusCode}");
-            Assert.IsTrue(content.Contains("Games"),
-                "Index page should contain the application title 'Games'");
-            Assert.IsTrue(content.Contains("blazor"),
-                "Index page should contain Blazor framework references");
-        }
-        catch (HttpRequestException ex)
-        {
-            Assert.Fail($"Failed to load index page: {ex.Message}");
-        }
+        Assert.Contains("_framework/blazor.webassembly", await response.Content.ReadAsStringAsync());
     }
 
-    [TestMethod]
-    public async Task TanksPage_ShouldBeAccessible()
-    {
-        try
-        {
-            var response = await httpClient.GetAsync($"{BaseUrl}/tanks");
-            Assert.IsTrue(response.IsSuccessStatusCode,
-                $"Tanks page should be accessible. Status: {response.StatusCode}");
-        }
-        catch (HttpRequestException ex)
-        {
-            Assert.Fail($"Failed to access tanks page: {ex.Message}");
-        }
-    }
-
-    [TestMethod]
-    public async Task StaticAssets_ShouldBeAccessible()
-    {
-        try
-        {
-            // Test CSS files
-            var cssResponse = await httpClient.GetAsync($"{BaseUrl}/css/app.css");
-            Assert.IsTrue(cssResponse.IsSuccessStatusCode,
-                $"CSS assets should be accessible. Status: {cssResponse.StatusCode}");
-
-            // Test JavaScript files
-            var jsResponse = await httpClient.GetAsync($"{BaseUrl}/_framework/blazor.webassembly.js");
-            Assert.IsTrue(jsResponse.IsSuccessStatusCode,
-                $"Blazor JS should be accessible. Status: {jsResponse.StatusCode}");
-        }
-        catch (HttpRequestException ex)
-        {
-            Assert.Fail($"Failed to access static assets: {ex.Message}");
-        }
-    }
+    [GeneratedRegex("(?:src|href)=\"([^\"#]+)\"")]
+    private static partial Regex Links();
 }

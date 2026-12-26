@@ -1,0 +1,46 @@
+using Games.Services;
+
+namespace Games.Tests;
+
+[TestClass]
+public class ProgressTests
+{
+    [TestMethod]
+    [DataRow(0, 1)]
+    [DataRow(49, 1)]
+    [DataRow(50, 2)]
+    [DataRow(149, 2)]
+    [DataRow(150, 3)]
+    [DataRow(2250, 10)]
+    public void LevelForXp_FollowsTheCurve(int xp, int level) => Assert.AreEqual(level, PlayerProgression.LevelForXp(xp));
+
+    [TestMethod]
+    public void HigherLevels_AreNeverWorse()
+    {
+        for (int level = 1; level < 60; level++)
+        {
+            Assert.IsGreaterThanOrEqualTo(PlayerProgression.MaxHp(level), PlayerProgression.MaxHp(level + 1));
+            Assert.IsGreaterThanOrEqualTo(PlayerProgression.Speed(level), PlayerProgression.Speed(level + 1));
+            Assert.IsLessThanOrEqualTo(PlayerProgression.FireInterval(level), PlayerProgression.FireInterval(level + 1));
+            Assert.IsGreaterThan(0.1, PlayerProgression.FireInterval(level));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("null")]
+    [DataRow("{ broken")]
+    [DataRow("[1,2]")]
+    [DataRow("{\"Xp\":\"many\"}")]
+    public void Parse_StartsFresh_WhenTheStoredValueIsUnusable(string? json) =>
+        Assert.AreEqual(new PlayerProgress(), PlayerProgressStore.Parse(json));
+
+    [TestMethod]
+    public void Parse_ReadsStoredProgress_AndIgnoresImpossibleValues()
+    {
+        Assert.AreEqual(new PlayerProgress(120, 900, 4, true), PlayerProgressStore.Parse("""{"Xp":120,"HighScore":900,"BestWave":4,"Muted":true}"""));
+        Assert.AreEqual(0, PlayerProgressStore.Parse("""{"Xp":-5}""").Xp);
+        Assert.AreEqual(1_000_000, PlayerProgressStore.Parse("""{"Xp":2147483647}""").Xp);
+    }
+}

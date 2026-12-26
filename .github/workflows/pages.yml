@@ -1,0 +1,68 @@
+name: Build, test and deploy
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Check formatting
+        run: dotnet format --verify-no-changes
+
+      - name: Unit tests
+        run: dotnet test Games.Tests
+
+      # The site is published at https://<owner>.github.io/<repository>/. Change the path before
+      # publishing, because the service worker checks the hash of every published file.
+      - name: Set the base path
+        run: |
+          sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' Games/wwwroot/index.html
+          grep -q '<base href="/${{ github.event.repository.name }}/" />' Games/wwwroot/index.html
+
+      - name: Publish
+        run: dotnet publish Games -c Release -o publish
+
+      # These tests use the published files, so exactly what is deployed below
+      - name: E2E tests
+        run: dotnet test Games.E2ETests
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: publish/wwwroot
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
