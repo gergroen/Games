@@ -73,6 +73,7 @@ Games/
     │                             # audio.js (plays everything), sounds.js (every sound), music.js (the fight against a boss)
     │                             #   and engine.js (your own tank)
     ├── audio/                    # The recordings, see "Sound"
+    ├── index.html                # Also has the loading screen, with css/splash.css and js/splash.js
     ├── js/pwa.js                 # Registers the service worker and offers updates
     └── service-worker.published.js
 Games.Tests/                      # Unit tests

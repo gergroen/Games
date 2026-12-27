@@ -10,6 +10,7 @@
     <link rel="preload" id="webassembly" />
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/splash.css" />
     <link rel="stylesheet" href="css/tanks.css" />
     <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
     <link rel="icon" type="image/svg+xml" href="icon.svg" />
@@ -26,19 +27,59 @@
 </head>
 
 <body>
-    <div id="app">
-        <svg class="loading-progress">
-            <circle r="40%" cx="50%" cy="50%" />
-            <circle r="40%" cx="50%" cy="50%" />
-        </svg>
-        <div class="loading-progress-text"></div>
+    <!-- Shown until the app has loaded, see css/splash.css and js/splash.js -->
+    <div id="splash" role="status">
+        <div class="scene" aria-hidden="true">
+            <svg width="0" height="0"><linearGradient id="gold" x2="0" y2="100" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0c2" /><stop offset="1" stop-color="#ffb02e" /></linearGradient></svg>
+            <div class="sun"></div>
+            <div class="flash"></div>
+            <svg class="jets" viewBox="0 0 90 40"><path id="jet" d="M58 12L44 10L32 1H27L33 10L18 9L12 4H8L11 11L8 14H34L27 20H32L46 14Z"/><use href="#jet" x="-8" y="18" /><use href="#jet" x="28" y="14" /></svg>
+            <svg class="far" viewBox="0 0 3600 120"><path id="far" d="M0 120L0 73L40 75L80 72L120 70L160 70L200 72L240 72L280 71L320 72L360 77L400 83L440 86L480 82L520 71L560 59L600 51L640 49L680 52L720 54L760 54L800 52L840 52L880 53L920 52L960 47L1000 41L1040 38L1080 42L1120 53L1160 65L1200 73V120ZM241 76L245 38H255L259 76ZM249 38L226 16L230 12ZM251 38L274 60L270 64ZM249 40L226 62L230 66ZM251 38L272 14L276 18ZM700 60V40L716 28L732 40V60ZM732 60V24L739 -2L746 24V60ZM298 78V65H302V78ZM292 62a8 10 0 1 1 17 0a8 8 0 1 1 -17 0ZM316 78V65H320V78ZM310 62a8 10 0 1 1 17 0a8 8 0 1 1 -17 0ZM666 57V44H670V57ZM660 41a8 10 0 1 1 17 0a8 8 0 1 1 -17 0ZM768 59V46H772V59ZM762 43a8 10 0 1 1 17 0a8 8 0 1 1 -17 0ZM784 59V46H788V59ZM778 43a8 10 0 1 1 17 0a8 8 0 1 1 -17 0ZM1038 44V31H1042V44ZM1032 28a8 10 0 1 1 17 0a8 8 0 1 1 -17 0Z"/><use href="#far" x="1200"/><use href="#far" x="2400"/></svg>
+            <svg class="near" viewBox="0 0 3600 120"><path id="near" d="M0 120L0 82L40 88L80 88L120 82L160 74L200 70L240 70L280 71L320 69L360 64L400 61L440 63L480 71L520 80L560 84L600 82L640 80L680 79L720 82L760 83L800 79L840 70L880 63L920 60L960 64L1000 69L1040 72L1080 71L1120 71L1160 75L1200 82V120ZM180 78V56L200 38L220 56V78ZM208 48V34H214V54ZM236 79V57L251 39L266 57V79ZM254 49V35H260V55ZM815 80V58L838 40L861 58V80ZM849 50V36H855V56ZM88 92V73H92V92ZM74 68a16 20 0 1 1 31 0a16 14 0 1 1 -31 0ZM126 86V70H130V86ZM116 66a12 15 0 1 1 24 0a12 11 0 1 1 -24 0ZM298 76V56H302V76ZM283 50a17 21 0 1 1 34 0a17 15 0 1 1 -34 0ZM558 90V73H562V90ZM547 69a13 16 0 1 1 26 0a13 12 0 1 1 -26 0ZM588 89V68H592V89ZM572 62a18 22 0 1 1 36 0a18 16 0 1 1 -36 0ZM778 87V69H782V87ZM766 64a14 18 0 1 1 29 0a14 13 0 1 1 -29 0ZM1008 76V57H1012V76ZM994 52a16 20 0 1 1 31 0a16 14 0 1 1 -31 0ZM404 57L420 31L436 57ZM408 40L420 16L432 40ZM412 26L420 4L428 26ZM418 68V56H422V68ZM434 61L446 42L458 61ZM437 49L446 31L455 49ZM440 38L446 22L452 38ZM444 71V59H448V71ZM676 76L690 51L704 76ZM679 60L690 38L701 60ZM682 47L690 27L698 47ZM688 86V74H692V86ZM883 56L900 27L917 56ZM887 38L900 12L913 38ZM891 22L900 -1L909 22ZM898 67V55H902V67ZM917 57L930 35L943 57ZM920 43L930 23L940 43ZM923 31L930 13L937 31ZM928 67V55H932V67ZM1084 66L1100 40L1116 66ZM1088 49L1100 25L1112 49ZM1092 35L1100 13L1108 35ZM1098 77V65H1102V77ZM1116 68L1128 49L1140 68ZM1119 56L1128 38L1137 56ZM1122 45L1128 29L1134 45ZM1126 78V66H1130V78Z"/><use href="#near" x="1200"/><use href="#near" x="2400"/></svg>
+            <div class="ground"></div>
+            <svg class="stones" viewBox="0 0 3600 10"><path id="stones" d="M40 10l4 -4h8l4 4ZM205 10l3 -3h5l3 3ZM430 10l5 -5h9l5 5ZM640 10l3 -3h4l3 3ZM815 10l4 -4h10l4 4ZM1030 10l3 -3h6l3 3ZM110 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM300 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM345 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM540 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM720 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM930 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM985 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8ZM1130 10l-4 -9l5 6l1 -8l3 8l5 -5l-3 8Z"/><use href="#stones" x="1200"/><use href="#stones" x="2400"/></svg>
+            <div class="tank">
+                <i class="smoke"></i><i class="smoke"></i>
+                <div class="body">
+                    <svg class="barrel" viewBox="0 0 300 130"><path fill="#2b2c27" d="M176 37H262V47H176ZM258 33H278V51H258Z" /><path fill="#ffc857" opacity=".5" d="M184 37H278V39H184Z" /></svg>
+                    <svg viewBox="0 0 300 130">
+                        <path d="M92 30L84-6" stroke="#16210f" stroke-width="2" />
+                        <path fill="#5fae47" d="M76 60L86 30L104 24H158L184 38L182 60Z" />
+                        <path fill="#7fd45f" d="M86 30L104 24H158L184 38L183 42L156 29H106Z" />
+                        <path fill="#2f6424" d="M112 24V17H140V24ZM76 60L79 51H183L182 60Z" />
+                        <path fill="#fff" opacity=".85" d="M126 32.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.8-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8Z" />
+                        <path fill="#4f9d3a" d="M16 88L10 70L34 58H212L250 72L252 88Z" />
+                        <path fill="#7fd45f" d="M10 70L34 58H212L250 72L248 74L210 62H36Z" />
+                        <path fill="#2f6424" d="M24 78H246V92H24Z" />
+                        <path stroke="#1d3a14" stroke-width="2" d="M68 78V92M112 78V92M156 78V92M200 78V92" />
+                        <path fill="#ffe9b0" d="M243 72H251V79H244Z" />
+                    </svg>
+                </div>
+                <div class="light"></div>
+                <div class="track"><i></i><i></i></div>
+                <div class="wheels"><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg><svg viewBox="-13 -13 26 26"><circle r="13" fill="#0f110b"/><circle r="10" fill="#3f7d2e"/><path d="M0-9V9M-7.8-4.5L7.8 4.5M-7.8 4.5L7.8-4.5" stroke="#25491b" stroke-width="3"/><circle r="3.5" fill="#16210f"/></svg></div>
+                <svg class="shot" viewBox="0 0 60 60"><path fill="#fff3c4" d="M0 30L22 20L20 4L32 18L50 8L42 24L60 30L42 36L50 52L32 42L20 56L22 40Z" /></svg>
+            </div>
+        </div>
+        <div class="title" aria-hidden="true">
+            <svg viewBox="0 0 326 106"><g class="shade" transform="translate(0 6)"><path d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(84)" d="M0 100V18L18 0H33V24H24V100ZM72 100V18L54 0H39V24H48V100ZM28 50H44V72H28Z"/><path transform="translate(168)" d="M0 0H24V100H0ZM48 0H72V100H48ZM27 0L45 44V100L27 56Z"/><path transform="translate(252)" d="M0 0H24V100H0ZM28 47L46 0H73L53 47ZM28 53H53L74 100H47Z"/></g><g fill="url(#gold)"><path d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(84)" d="M0 100V18L18 0H33V24H24V100ZM72 100V18L54 0H39V24H48V100ZM28 50H44V72H28Z"/><path transform="translate(168)" d="M0 0H24V100H0ZM48 0H72V100H48ZM27 0L45 44V100L27 56Z"/><path transform="translate(252)" d="M0 0H24V100H0ZM28 47L46 0H73L53 47ZM28 53H53L74 100H47Z"/></g></svg>
+            <svg viewBox="0 0 480 106"><g class="shade" transform="translate(0 6)"><path d="M0 0H24V100H0ZM30 0H56L70 14V38L61 47H30V31H46V20H30ZM30 53H61L72 64V86L58 100H30V80H48V69H30Z"/><path transform="translate(84)" d="M0 100V18L18 0H33V24H24V100ZM72 100V18L54 0H39V24H48V100ZM28 50H44V72H28Z"/><path transform="translate(168)" d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(252)" d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(336)" d="M0 0H24V100H0ZM30 76H66V100H30Z"/><path transform="translate(414)" d="M0 0H24V100H0ZM30 0H66V24H30ZM30 39H58V61H30ZM30 76H66V100H30Z"/></g><g fill="url(#gold)"><path d="M0 0H24V100H0ZM30 0H56L70 14V38L61 47H30V31H46V20H30ZM30 53H61L72 64V86L58 100H30V80H48V69H30Z"/><path transform="translate(84)" d="M0 100V18L18 0H33V24H24V100ZM72 100V18L54 0H39V24H48V100ZM28 50H44V72H28Z"/><path transform="translate(168)" d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(252)" d="M0 0H72V24H0ZM24 30H48V100H24Z"/><path transform="translate(336)" d="M0 0H24V100H0ZM30 76H66V100H30Z"/><path transform="translate(414)" d="M0 0H24V100H0ZM30 0H66V24H30ZM30 39H58V61H30ZM30 76H66V100H30Z"/></g></svg>
+        </div>
+        <div class="progress-panel">
+            <div class="ammo" aria-hidden="true"><div></div></div>
+            <p class="percentage">Loading<span class="visually-hidden"> Tank Battle</span></p>
+            <p class="tip"></p>
+            <noscript>Tank Battle needs JavaScript.</noscript>
+        </div>
     </div>
+    <div id="app"></div>
 
     <div id="blazor-error-ui">
         An unhandled error has occurred.
         <a href="." class="reload">Reload</a>
         <span class="dismiss">🗙</span>
     </div>
+    <script src="js/splash.js"></script>
     <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
     <script src="js/pwa.js"></script>
 </body>
