@@ -95,6 +95,11 @@ function createSession(bridge, dotNetRef, container) {
     audio.suspend();
   }, { signal });
 
+  const runActions = () => input.takeActions().forEach(runAction);
+  // At once and not in the next frame: the browser does not wait either when Enter presses the button with the focus.
+  // This comes after the listener of "input", which has added the action by then.
+  window.addEventListener('keydown', runActions, { signal });
+
   function runAction(action) {
     nextTime = 0;
     const phase = lastFrame?.phase;
@@ -142,7 +147,7 @@ function createSession(bridge, dotNetRef, container) {
 
   function step(time) {
     const playerInput = input.read();
-    input.takeActions().forEach(runAction);
+    runActions(); // those of the gamepad
     if (time < nextTime) return;
 
     const wasPaused = lastFrame?.phase === 'Paused';

@@ -150,34 +150,53 @@ public abstract class BaseE2ETest
         await StartGame();
     }
 
-    /// <summary>Lets "aim" point at the nearest enemy until the wave is won and an upgrade can be chosen.</summary>
-    protected async Task WinWave(Func<double, double, Task> aim)
+    /// <summary>
+    /// Aims at the nearest enemy until the wave is won and an upgrade can be chosen; the mouse button has to be down already.
+    /// The page aims by itself in every frame. From here it would be too late on a busy build server, and the tank would lose.
+    /// </summary>
+    protected async Task WinWave(bool withTouch = false)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(90);
-        while (true)
-        {
-            if (await AimAtNearestEnemy(aim) == "Upgrading") break;
-            if (DateTime.UtcNow > deadline) Assert.Fail("The wave was not won");
-            await Page.WaitForTimeoutAsync(50);
-        }
+        var phase = await Page.EvaluateAsync<string>($$"""
+            async withTouch => {
+                const element = document.querySelector(withTouch ? '[data-stick=aim]' : '#tankCanvas');
+                element.setPointerCapture = () => { }; // does not work for events that no finger has made
+                const send = (type, x, y) => {
+                    const r = element.getBoundingClientRect();
+                    const reach = withTouch ? r.width / 2 : 200;
+                    element.dispatchEvent(new PointerEvent(type, {
+                        pointerId: withTouch ? 21 : 1, pointerType: withTouch ? 'touch' : 'mouse', buttons: 1, bubbles: true, cancelable: true,
+                        clientX: r.x + r.width / 2 + x * reach, clientY: r.y + r.height / 2 + y * reach
+                    }));
+                };
+                if (withTouch) send('pointerdown', 0, -1);
+
+                const end = performance.now() + 120_000;
+                while (performance.now() < end) {
+                    const { phase, player, enemies } = {{GetFrame}};
+                    if (phase !== 'Playing') return phase;
+                    const [nearest] = enemies
+                        .map(e => ({ x: e.x - player.x, y: e.y - player.y, distance: Math.hypot(e.x - player.x, e.y - player.y) }))
+                        .sort((a, b) => a.distance - b.distance);
+                    if (nearest) send('pointermove', nearest.x / nearest.distance, nearest.y / nearest.distance);
+                    await new Promise(requestAnimationFrame);
+                }
+                return 'Playing for too long';
+            }
+            """, withTouch);
+        Assert.AreEqual("Upgrading", phase, "The wave was not won");
         await Assertions.Expect(Page.Locator(".upgrade:enabled")).ToHaveCountAsync(3);
     }
 
-    /// <summary>Lets "aim" point at the nearest enemy, or up when there is none. Returns the phase of the game.</summary>
-    protected async Task<string> AimAtNearestEnemy(Func<double, double, Task> aim)
-    {
-        var frame = await Frame();
-        var player = frame.GetProperty("player");
-        var target = frame.GetProperty("enemies").EnumerateArray()
-            .Select(e => (X: Difference(e, player, "x"), Y: Difference(e, player, "y")))
-            .OrderBy(d => Math.Sqrt(d.X * d.X + d.Y * d.Y))
-            .FirstOrDefault((X: 0, Y: -1));
-        double distance = Math.Sqrt(target.X * target.X + target.Y * target.Y);
-        await aim(target.X / distance, target.Y / distance);
-        return frame.GetProperty("phase").GetString()!;
-
-        static double Difference(JsonElement a, JsonElement b, string name) => a.GetProperty(name).GetDouble() - b.GetProperty(name).GetDouble();
-    }
+    /// <summary>
+    /// Presses a key and returns the text of the button that has the focus right after that, before the next frame.
+    /// The browser itself handles Enter on a button at once, so the focus has to be on the right one by then.
+    /// </summary>
+    protected Task<string> FocusAfter(string key) => Page.EvaluateAsync<string>("""
+        code => {
+            for (const type of ['keydown', 'keyup']) document.activeElement.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+            return document.activeElement.textContent;
+        }
+        """, key);
 
     /// <summary>Holds a joystick on the screen; x and y go from -1 to 1.</summary>
     protected Task HoldStick(string name, double x, double y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """

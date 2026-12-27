@@ -63,7 +63,7 @@ public class GarageTests : BaseE2ETest
         await Expect(Tank("Scout")).ToBeFocusedAsync();
         await Page.Keyboard.PressAsync("ArrowDown");
         await Expect(Tank("Launcher")).ToBeFocusedAsync();
-        await Page.Keyboard.PressAsync("ArrowLeft");
+        Assert.Contains("Scout", await FocusAfter("ArrowLeft"));
         await Page.Keyboard.PressAsync("Enter");
         await Expect(Tank("Scout")).ToHaveAttributeAsync("aria-pressed", "true");
         await Page.Keyboard.PressAsync("Escape");
@@ -125,15 +125,11 @@ public class GarageTests : BaseE2ETest
         await Page.Mouse.MoveAsync(640, 200);
         await Page.Mouse.DownAsync();
         var announced = Expect(Page.Locator(".banner")).ToContainTextAsync("New tank: Ghost", new() { Timeout = 120_000 });
-        while (!announced.IsCompleted)
-        {
-            var phase = await AimAtNearestEnemy((x, y) => Page.Mouse.MoveAsync((float)(640 + x * 200), (float)(360 + y * 200)));
-            // When the wave is won quickly, the message waits until an upgrade is chosen
-            if (phase == "Upgrading") await Page.Keyboard.PressAsync("Digit1");
-            await Page.WaitForTimeoutAsync(50);
-        }
-
-        await announced;
+        await WinWave();
         await Page.Mouse.UpAsync();
+
+        // When the wave was won quickly, the message waits until an upgrade is chosen
+        await Page.Keyboard.PressAsync("Digit1");
+        await announced;
     }
 }

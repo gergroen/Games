@@ -117,14 +117,14 @@ public class TankBattleGameTests : BaseE2ETest
         await StartAsVeteran();
         await Page.Mouse.MoveAsync(640, 200);
         await Page.Mouse.DownAsync();
-        await WinWave((x, y) => Page.Mouse.MoveAsync((float)(640 + x * 200), (float)(360 + y * 200)));
+        await WinWave();
         await Page.Mouse.UpAsync();
 
         await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Wave 1 cleared");
         var second = Page.Locator(".upgrade").Nth(1);
         string name = await second.Locator("b").InnerTextAsync();
         await Page.Keyboard.PressAsync("ArrowRight");
-        await Page.Keyboard.PressAsync("ArrowRight");
+        Assert.Contains(name, await FocusAfter("ArrowRight"));
         await Expect(second).ToBeFocusedAsync();
         await Page.Keyboard.PressAsync("Digit2");
 
@@ -279,31 +279,41 @@ public class TankBattleGameTests : BaseE2ETest
     public async Task Menus_ShouldSaveTheBattery_ByDrawingLessOften()
     {
         await StartGame();
-        double playing = await FramesPerSecond();
+        Assert.IsGreaterThan(0.8, (await DrawnFrames()).Share, "Every frame of the browser is drawn, however many a slow computer has");
         await Page.Keyboard.PressAsync("KeyP");
         await WaitForPhase("Paused");
 
-        double paused = await FramesPerSecond();
+        double paused = (await DrawnFrames()).PerSecond;
         Assert.IsLessThan(6, paused);
         Assert.IsGreaterThan(1, paused);
-        Assert.IsGreaterThan(4 * paused, playing);
 
         await Page.SetViewportSizeAsync(900, 600);
         await Page.WaitForFunctionAsync("() => document.getElementById('tankCanvas').width === 900");
         Assert.IsGreaterThan(20, await Brightness(), "A new size is drawn at once, also in a pause");
         await Page.Keyboard.PressAsync("KeyP");
         await WaitForPhase("Playing");
-        Assert.IsGreaterThan(4 * paused, await FramesPerSecond());
+        Assert.IsGreaterThan(0.8, (await DrawnFrames()).Share);
     }
 
-    private Task<double> FramesPerSecond() => Page.EvaluateAsync<double>("""
-        async () => {
-            const { getFrameCount } = await import(new URL('js/tanks/game.js', document.baseURI).href);
-            const start = performance.now(), count = getFrameCount();
-            await new Promise(resolve => setTimeout(resolve, 1500));
-            return (getFrameCount() - count) / (performance.now() - start) * 1000;
-        }
-        """);
+    /// <summary>How many frames the game draws per second, and which share that is of the frames of the browser.</summary>
+    private async Task<(double PerSecond, double Share)> DrawnFrames()
+    {
+        var result = await Page.EvaluateAsync<double[]>("""
+            async () => {
+                const { getFrameCount } = await import(new URL('js/tanks/game.js', document.baseURI).href);
+                await new Promise(requestAnimationFrame);
+                const start = performance.now(), count = getFrameCount();
+                let ofBrowser = 0;
+                while (performance.now() - start < 1500) {
+                    await new Promise(requestAnimationFrame);
+                    ofBrowser++;
+                }
+                const drawn = getFrameCount() - count;
+                return [drawn / (performance.now() - start) * 1000, drawn / ofBrowser];
+            }
+            """);
+        return (result[0], result[1]);
+    }
 
     [TestMethod]
     public async Task Screen_ShouldStayOn_WhilePlaying()
@@ -439,6 +449,7 @@ public class TouchTests : BaseE2ETest
 
         await Page.EvalOnSelectorAsync("[data-stick=move]", "e => e.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11, bubbles: true }))");
         await Page.WaitForTimeoutAsync(100);
+        await Page.EvaluateAsync("async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }"); // on a slow computer that takes longer
         var stopped = await PlayerValue("x");
         await Page.WaitForTimeoutAsync(300);
         Assert.AreEqual(stopped, await PlayerValue("x"), 3, "The tank must stop when the stick is released");
@@ -478,7 +489,7 @@ public class TouchTests : BaseE2ETest
     public async Task UpgradeCards_ShouldFit_AndWorkWithATap()
     {
         await StartAsVeteran();
-        await WinWave((x, y) => HoldStick("aim", x, y, pointerId: 21));
+        await WinWave(withTouch: true);
 
         foreach (var (width, height) in new[] { (390, 844), (740, 360) })
         {
