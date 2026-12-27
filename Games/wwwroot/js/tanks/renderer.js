@@ -42,6 +42,7 @@ export function createRenderer(canvas, radarCanvas) {
   let ground = null;
   let time = 0;
   let shake = 0;
+  let canShake = true;
   let tracks = [];
   let particles = [];
   const lastTrack = new Map(); // tank id -> position of its last track mark
@@ -84,6 +85,11 @@ export function createRenderer(canvas, radarCanvas) {
     drawRadarMap();
   }
 
+  /** Someone who asked the system for less motion never gets a shaking screen. */
+  function shakeScreen(strength) {
+    if (canShake && !reducedMotion.matches) shake = Math.max(shake, strength);
+  }
+
   function draw(frame, dt) {
     const running = frame.phase !== 'Paused';
     if (running) {
@@ -91,6 +97,7 @@ export function createRenderer(canvas, radarCanvas) {
       shake = Math.max(0, shake - dt * 30);
       if (frame.phase === 'Playing') {
         [frame.player, ...frame.enemies].forEach(leaveTrack);
+        frame.enemies.filter(e => e.stunned).forEach(e => leaveChimneySmoke(e.x, e.y, 6 * dt));
         frame.shots.filter(s => s.missile).forEach(leaveSmoke);
       }
       if (!reducedMotion.matches) scenery.forEachChimney((x, y) => leaveChimneySmoke(x, y, dt));
@@ -111,6 +118,7 @@ export function createRenderer(canvas, radarCanvas) {
 
     drawGround();
     drawTracks();
+    frame.strikes.forEach(drawStrike);
     frame.mines.forEach(drawMine);
     frame.powerUps.forEach(drawPowerUp);
     if (frame.phase !== 'GameOver') drawTank(frame.player);
@@ -120,6 +128,7 @@ export function createRenderer(canvas, radarCanvas) {
     if (frame.drone && frame.phase !== 'GameOver') drawDrone(frame.drone);
     frame.jets.forEach(drawShadowOfJet);
     frame.shots.filter(s => s.fromAir).forEach(drawShot);
+    frame.strikes.forEach(drawFallingShell);
     drawParticles();
     [frame.player, ...frame.enemies].forEach(drawHealthBar);
     frame.jets.forEach(drawJet);
@@ -181,10 +190,12 @@ export function createRenderer(canvas, radarCanvas) {
     shine(frame.player.x, frame.player.y, 130);
     headlight(frame.player, frame.player.barrelAngle, 430);
     for (const enemy of frame.enemies) {
+      if (enemy.cloaked) continue;
       shine(enemy.x, enemy.y, enemy.radius * 3);
       headlight(enemy, enemy.angle, 190);
     }
     for (const shot of frame.shots) shine(shot.x, shot.y, shot.missile ? 75 : 42);
+    for (const strike of frame.strikes) shine(strike.x, strike.y, strike.radius * 1.3);
     for (const mine of frame.mines) if (isLit(mine)) shine(mine.x, mine.y, 34);
     for (const powerUp of frame.powerUps) shine(powerUp.x, powerUp.y, 48);
     scenery.forEachLight(shine);
@@ -231,8 +242,17 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.save();
     ctx.translate(tank.x, tank.y);
     ctx.scale(tank.radius / NORMAL_RADIUS, tank.radius / NORMAL_RADIUS);
+    if (tank.cloaked) ctx.globalAlpha = 0.07 + 0.05 * Math.sin(time * 7); // a shimmer, for who looks closely
     drawTankShape(ctx, tank, time);
 
+    if (tank.stunned) {
+      // Stars around its turret
+      ctx.fillStyle = '#ffe14d';
+      for (let i = 0; i < 4; i++) {
+        const angle = time * 5 + i * Math.PI / 2;
+        ctx.fillRect(Math.cos(angle) * 14 - 1.5, Math.sin(angle) * 14 - 1.5, 3, 3);
+      }
+    }
     if (tank.warning) {
       ctx.strokeStyle = `rgba(255,70,50,${0.55 + Math.sin(time * 25) * 0.4})`;
       ctx.lineWidth = 3;
@@ -252,14 +272,14 @@ export function createRenderer(canvas, radarCanvas) {
     }
     ctx.restore();
 
-    if (tank.hp / tank.maxHp < 0.35 && Math.random() < 0.15) {
+    if (tank.hp / tank.maxHp < 0.35 && !tank.cloaked && Math.random() < 0.15) {
       addParticle({ x: tank.x, y: tank.y, vx: 8, vy: -26, life: 0.9, size: 5, grow: 10, color: '90,90,90', alpha: 0.5 });
     }
   }
 
   function drawHealthBar(tank) {
     // The bar of a boss is at the top of the screen
-    if (tank.hp <= 0 || tank.kind === 'Boss' || !isVisible(tank.x, tank.y, 40)) return;
+    if (tank.hp <= 0 || tank.boss || !isVisible(tank.x, tank.y, 40)) return;
     const ratio = Math.min(1, tank.hp / tank.maxHp);
     const width = 2 * tank.radius + 2, x = tank.x - width / 2, y = tank.y - 2 * tank.radius;
     ctx.fillStyle = 'rgba(0,0,0,0.65)';
@@ -308,6 +328,34 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.translate(mine.x, mine.y);
     drawMineShape(ctx, isLit(mine));
     ctx.restore();
+  }
+
+  /** Where a shell of a barrage comes down: a circle that fills up. */
+  function drawStrike({ x, y, radius, progress }) {
+    if (!isVisible(x, y, radius)) return;
+    ctx.fillStyle = 'rgba(229,72,77,0.18)';
+    circle(x, y, radius);
+    ctx.fillStyle = 'rgba(229,72,77,0.38)';
+    circle(x, y, radius * progress);
+    ctx.strokeStyle = 'rgba(255,90,80,0.95)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    line(x - 9, y, x + 9, y);
+    line(x, y - 9, x, y + 9);
+  }
+
+  /** In the last moment you see the shell itself. */
+  function drawFallingShell({ x, y, progress }) {
+    const height = (1 - progress) * 900;
+    if (progress < 0.75 || !isVisible(x, y - height, 40)) return;
+    ctx.fillStyle = 'rgba(255,220,150,0.5)';
+    ctx.fillRect(x - 2, y - height - 46, 4, 40);
+    ctx.fillStyle = '#2b2c27';
+    ctx.beginPath();
+    ctx.ellipse(x, y - height, 5, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   /** The drone flies, so it is drawn above the buildings with its shadow further away. */
@@ -381,13 +429,27 @@ export function createRenderer(canvas, radarCanvas) {
       case 'Explosion':
         addParticle({ ...event, life: 0.35, size: 20, grow: 190, color: '255,200,90', alpha: 0.7 });
         explode(event, 22, 260, '255,170,60', 0.6);
-        if (!reducedMotion.matches) shake = Math.max(shake, 6);
+        shakeScreen(6);
         break;
       case 'BossKill':
         addParticle({ ...event, life: 0.9, size: 30, grow: 330, color: '255,190,80', alpha: 0.7 });
         explode(event, 70, 380, '255,160,50', 1.2);
         explode(event, 30, 200, '224,176,64', 1.5);
-        if (!reducedMotion.matches) shake = 16;
+        shakeScreen(16);
+        break;
+      case 'Crash':
+        explode(event, 30, 260, '225,225,215', 0.7);
+        shakeScreen(12);
+        break;
+      case 'Barrage':
+        for (let i = 0; i < 6; i++) {
+          addParticle({ ...event, vx: random(-40, 40), vy: random(-220, -120), life: random(0.4, 0.8), size: 7, grow: 24, color: '235,225,200', alpha: 0.6 });
+        }
+        break;
+      case 'Cloak':
+        for (let i = 0; i < 16; i++) {
+          addParticle({ ...event, vx: random(-90, 90), vy: random(-90, 90), life: random(0.5, 1), size: random(8, 16), grow: 18, color: '150,190,225', alpha: 0.35 });
+        }
         break;
       case 'ArmorHit': explode(event, 6, 160, '235,240,245', 0.25); break;
       case 'Reinforcement': addParticle({ ...event, life: 0.5, size: 12, grow: 90, color: '255,90,70', alpha: 0.6 }); break;
@@ -396,7 +458,7 @@ export function createRenderer(canvas, radarCanvas) {
       case 'Hit': explode(event, 8, 130, '255,190,90', 0.35); break;
       case 'PlayerHit':
         explode(event, 10, 140, '255,120,80', 0.4);
-        if (!reducedMotion.matches) shake = 9;
+        shakeScreen(9);
         break;
       case 'Kill':
       case 'GameOver':
@@ -470,7 +532,7 @@ export function createRenderer(canvas, radarCanvas) {
     };
     frame.powerUps.forEach(p => mark(p, '#ffe14d', dot * 0.8));
     frame.mines.forEach(m => mark(m, '#ff9a3d', dot * 0.5));
-    frame.enemies.forEach(e => mark(e, '#ff5b50', dot * e.radius / NORMAL_RADIUS));
+    frame.enemies.filter(e => !e.cloaked).forEach(e => mark(e, '#ff5b50', dot * e.radius / NORMAL_RADIUS));
     frame.jets.forEach(j => mark(j, '#fff', dot));
     mark(frame.player, '#7fe05f', dot * 1.2);
   }
@@ -486,7 +548,16 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.stroke();
   }
 
-  return { resize, setMap, draw, getPlayerPosition: () => playerPosition };
+  return {
+    resize,
+    setMap,
+    draw,
+    setShaking(value) {
+      canShake = value;
+      if (!value) shake = 0;
+    },
+    getPlayerPosition: () => playerPosition
+  };
 }
 
 const modulo = (value, size) => ((value % size) + size) % size;

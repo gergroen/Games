@@ -1,15 +1,22 @@
 // Runs the game loop: reads input, lets .NET simulate a frame and draws the result.
+import { connect } from './bridge.js';
+import { createWakeLock, keepProgress, vibrate } from './device.js';
 import { createInput } from './input.js';
 import { createRenderer } from './renderer.js';
 import * as audio from './audio.js';
 
+// In a menu hardly anything moves. Fewer frames save the battery, but first the last explosions get their time.
+const MENU_INTERVAL = 1000 / 15;
+const PAUSE_INTERVAL = 1000 / 4; // everything stands still
+const TIME_FOR_EFFECTS = 2500;
+
 let session = null;
 
 /** Starts the loop. Returns what this browser supports. */
-export function init(dotNetRef, container, muted) {
+export async function init(dotNetRef, container, settings, muted) {
   dispose();
-  session = createSession(dotNetRef, container);
-  audio.setMuted(muted);
+  session = createSession(await connect(), dotNetRef, container);
+  applySettings(settings, muted);
   return { fullscreen: document.fullscreenEnabled === true };
 }
 
@@ -18,7 +25,16 @@ export function dispose() {
   session = null;
 }
 
-export const setMuted = muted => audio.setMuted(muted);
+export function applySettings(settings, muted) {
+  audio.applySettings(settings, muted);
+  session?.applySettings(settings);
+}
+
+/** Lets the player hear a changed volume: "music", "effects", or null to stop. */
+export function previewSound(sound) {
+  audio.unlock();
+  audio.preview(sound);
+}
 
 export function toggleFullscreen() {
   if (!session) return;
@@ -32,23 +48,32 @@ export function focusGame() {
   session?.focus();
 }
 
-/** The last drawn frame and the state of the sound; used by the browser tests. */
+/** The last drawn frame, how many there were and the state of the sound; used by the browser tests. */
 export const getLastFrame = () => session?.lastFrame ?? null;
+export const getFrameCount = () => session?.frameCount ?? 0;
 export const getAudioState = () => audio.getState();
 
-function createSession(dotNetRef, container) {
+function createSession(bridge, dotNetRef, container) {
   const canvas = container.querySelector('#tankCanvas');
   const listeners = new AbortController();
   const { signal } = listeners;
   const renderer = createRenderer(canvas, container.querySelector('#radarCanvas'));
   const input = createInput(container, canvas, signal, renderer.getPlayerPosition);
+  const keepScreenOn = createWakeLock();
 
   let request = 0;
   let lastTime = null;
+  let nextTime = 0;
+  let phaseStart = 0;
   let mapId = null;
   let lastFrame = null;
+  let frameCount = 0;
+  let canVibrate = true;
 
-  const resizeObserver = new ResizeObserver(() => renderer.resize(container.clientWidth, container.clientHeight));
+  const resizeObserver = new ResizeObserver(() => {
+    renderer.resize(container.clientWidth, container.clientHeight);
+    if (lastFrame) renderer.draw({ ...lastFrame, events: [] }, 0); // a new size makes the canvas empty
+  });
   resizeObserver.observe(container);
   renderer.resize(container.clientWidth, container.clientHeight);
 
@@ -60,10 +85,12 @@ function createSession(dotNetRef, container) {
     }
     input.release();
     dotNetRef.invokeMethod('Pause');
+    keepScreenOn(false);
     audio.suspend();
   }, { signal });
 
   function runAction(action) {
+    nextTime = 0;
     const phase = lastFrame?.phase;
     if (action === 'mute') dotNetRef.invokeMethod('ToggleMute');
     else if (action === 'fullscreen') toggleFullscreen();
@@ -92,22 +119,37 @@ function createSession(dotNetRef, container) {
   const neighbour = (items, index, action) => items[(index + (action === 'next' ? 1 : -1) + items.length) % items.length];
 
   function step(time) {
-    const dt = lastTime === null ? 0 : (time - lastTime) / 1000;
-    lastTime = time;
-
     const playerInput = input.read();
     input.takeActions().forEach(runAction);
+    if (time < nextTime) return;
 
-    const frame = dotNetRef.invokeMethod('Frame', dt, playerInput);
+    const wasPaused = lastFrame?.phase === 'Paused';
+    const dt = lastTime === null || wasPaused ? 0 : (time - lastTime) / 1000;
+    lastTime = time;
+    const frame = bridge.frame(dt, playerInput);
+    if (!frame) return;
     if (frame.mapId !== mapId) {
       renderer.setMap(dotNetRef.invokeMethod('GetMap'));
       mapId = frame.mapId;
     }
+    if (frame.phase !== lastFrame?.phase) {
+      phaseStart = time;
+      keepScreenOn(frame.phase === 'Playing');
+      if (frame.phase === 'GameOver') keepProgress();
+    }
     lastFrame = frame;
+    frameCount++;
 
     audio.update(frame, dt);
-    if (frame.events.some(event => event.type === 'PlayerHit')) vibrate();
+    if (canVibrate && frame.events.some(event => event.type === 'PlayerHit')) vibrate();
     renderer.draw(frame, Math.min(dt, 0.1));
+    nextTime = time + pauseAfter(frame.phase, time);
+  }
+
+  /** How long nothing has to be drawn. A little less, because the browser does not call at exactly the right time. */
+  function pauseAfter(phase, time) {
+    if (phase === 'Paused') return PAUSE_INTERVAL - 5;
+    return phase === 'Playing' || time - phaseStart < TIME_FOR_EFFECTS ? 0 : MENU_INTERVAL - 5;
   }
 
   function loop(time) {
@@ -126,18 +168,22 @@ function createSession(dotNetRef, container) {
   return {
     container,
     get lastFrame() { return lastFrame; },
-    focus() { canvas.focus({ preventScroll: true }); },
+    get frameCount() { return frameCount; },
+    applySettings(settings) {
+      canVibrate = settings.vibration;
+      renderer.setShaking(settings.screenShake);
+    },
+    focus() {
+      nextTime = 0;
+      canvas.focus({ preventScroll: true });
+    },
     dispose() {
       cancelAnimationFrame(request);
       resizeObserver.disconnect();
       listeners.abort();
+      keepScreenOn(false);
       audio.stop();
+      bridge.close();
     }
   };
-}
-
-function vibrate() {
-  const actuator = [...(navigator.getGamepads?.() ?? [])].find(p => p?.vibrationActuator)?.vibrationActuator;
-  if (actuator) actuator.playEffect?.('dual-rumble', { duration: 200, strongMagnitude: 0.7, weakMagnitude: 0.5 })?.catch(() => {});
-  else navigator.vibrate?.(120);
 }

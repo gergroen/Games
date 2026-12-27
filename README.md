@@ -20,7 +20,12 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 
 - Every wave has more and stronger enemies. Between waves your tank is partly repaired.
 - After every wave you **choose one of three upgrades**, such as a double barrel, shells that bounce off walls or thicker armor. They last until the end of the game.
-- Every fifth wave has a **boss**. It fires missiles that you can shoot down, fires shells in all directions and calls for help. It flashes and sounds an alarm before each of these attacks. An orchestra plays during the fight, and war drums join in when the boss has lost half of its health. Beating it gives a full repair, all your missiles back and two upgrades.
+- Every fifth wave has a **boss**. It flashes and sounds an alarm before each special attack. An orchestra plays during the fight, and war drums join in when the boss has lost half of its health. Beating it gives a full repair, all your missiles back and two upgrades. There are four, and when they come back they have learned an extra attack:
+  - The **Commander** (wave 5) fires missiles that you can shoot down, fires shells in all directions and calls for help.
+  - The **Bulldozer** (wave 10) charges at you and scatters mines. Step aside: hitting a wall stuns it.
+  - The **Howitzer** (wave 15) bombards the red circles on the ground, also behind walls, and fires a spiral of shells.
+  - The **Phantom** (wave 20) becomes invisible, but still leaves tracks. Missiles, drones and jets cannot find it then.
+- The game has no end. From wave 21 on, the enemies have more health and do more damage in every wave. When you have all normal upgrades, you choose from four that you can take again and again: more damage, more health, more power-ups or a supply drop.
 - There are six kinds of normal enemies, each with its own colour and behaviour, and three special ones:
   - The **kamikaze** (from wave 3) drives straight at you and explodes. Shoot it near other enemies.
   - The **minelayer** (from wave 4) does not shoot but leaves mines. You can shoot those, too.
@@ -36,6 +41,7 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 - **The attack drone** circles around you for 15 seconds and shoots at enemies nearby.
 - **The airstrike** is kept until you call it. Three jets then fly over you in formation, towards the enemy you aim at. They attack everything in front of them with missiles and guns, also behind walls. You can keep two.
 - Destroying tanks gives XP. A higher level means more health, more speed and faster fire. Your XP, best score and best wave are kept in the browser.
+- The **settings** have separate volumes for music and effects, and switches for vibration and the shaking of the screen.
 - The game can be installed as an app and works without an internet connection after the first visit.
 
 ## Development
@@ -53,22 +59,25 @@ dotnet format                  # required before committing
 
 ```
 Games/
-├── Pages/Tanks.razor             # The page: HUD, menus and the bridge between JavaScript and .NET
+├── Pages/Tanks.razor             # The page: HUD, menus and settings
+├── Pages/FrameBridge.cs          # What JavaScript calls for every frame
 ├── Services/
 │   ├── BattlefieldService.cs     # The simulation: player, waves, upgrades, power-ups, score
 │   ├── BattlefieldService.Combat.cs  # Shots, missiles, mines, explosions and damage
 │   ├── BattlefieldService.Airstrike.cs  # The jets of an airstrike
 │   ├── Waves.cs                  # Which enemies a wave has
 │   ├── EnemyAi.cs                # How enemies drive, aim and fire
-│   ├── BossAi.cs                 # The special attacks of a boss
+│   ├── BossAi.cs                 # The special attacks of the bosses
 │   ├── DroneAi.cs                # The attack drone
 │   ├── MapGenerator.cs           # Makes a new map out of farms, villages, oases, lakes and so on
 │   ├── ObstacleMap.cs            # How tanks and shots move across a map: collisions, line of sight, sand and ice
+│   ├── FrameWriter.cs            # Writes a frame as a row of numbers
 │   ├── PlayerProgression.cs      # XP and levels
-│   └── PlayerProgressStore.cs    # Saves progress in local storage
+│   └── PlayerProgressStore.cs    # Saves progress and settings in local storage
 ├── Models/Tanks/                 # Tanks, kinds of enemies, upgrades, shots, input and the state of a frame
 └── wwwroot/
-    ├── js/tanks/                 # game.js (loop), input.js, renderer.js and what it draws:
+    ├── js/tanks/                 # game.js (loop), bridge.js (reads the frames of .NET), input.js,
+    │                             #   device.js (screen lock, storage, vibration), renderer.js and what it draws:
     │                             #   shapes.js (tanks), scenery.js and props.js (the map), worlds.js (colours)
     │                             # audio.js (plays everything), sounds.js (every sound), music.js (the fight against a boss)
     │                             #   and engine.js (your own tank)
@@ -80,8 +89,11 @@ Games.Tests/                      # Unit tests
 Games.E2ETests/                   # Browser tests, see its README
 ```
 
-For every animation frame `game.js` reads the input, calls `Tanks.Frame` in .NET and draws the returned state.
+For every animation frame `game.js` reads the input, lets .NET simulate a moment and draws the result.
 The simulation does not know about the screen, which makes it easy to test.
+
+The state of a frame goes to JavaScript as a row of numbers in shared memory, because JSON took most of the time.
+`FrameWriter.cs` and `bridge.js` must use the same order. In menus and pauses the loop runs slower to save the battery.
 
 ## Sound
 
@@ -95,7 +107,7 @@ They are made from recordings that are free to use for anything ([CC0](https://c
 - Jets: [Jet Flyby](https://freesound.org/people/Roshambo40/sounds/721250/) by Roshambo40
 - Bangs, metal and bells: [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) and [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck
 
-Only the radio beeps and the alarm of a boss are made by a computer.
+Only the radio beeps, the alarm of a boss, the whistle of falling shells and the hum of the Phantom are made by a computer.
 
 ## Deployment
 

@@ -33,6 +33,10 @@ export const SOUNDS = {
   Airstrike: { length: 6, level: 0.28, variants: 1 },
   Reinforcement: { length: 1.6, level: 0.11, variants: 1, gap: 0.2 },
   BossWarning: { length: 1.4, level: 0.15, variants: 1 },
+  Charge: { length: 1.8, level: 0.3, variants: 1 },
+  Crash: { length: 1.8, level: 0.35, variants: 1 },
+  Barrage: { length: 2.2, level: 0.26, variants: 1 },
+  Cloak: { length: 1.3, level: 0.2, variants: 1 },
   BossStart: { length: 4.6, level: 0.35, variants: 1 },
 
   // Signals

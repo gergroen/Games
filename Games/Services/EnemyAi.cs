@@ -2,9 +2,6 @@ using Games.Models.Tanks;
 
 namespace Games.Services;
 
-/// <summary>What an enemy does besides driving and aiming.</summary>
-public enum EnemyAction { None, Fire, LayMine, Detonate, MissileSalvo, ShellRing, CallReinforcements }
-
 /// <summary>Decides how an enemy tank drives, aims and shoots.</summary>
 public static class EnemyAi
 {
@@ -20,7 +17,7 @@ public static class EnemyAi
     /// </summary>
     public static double EngagementRange(EnemyBehavior behavior) => behavior switch
     {
-        EnemyBehavior.Sniper or EnemyBehavior.Boss => 330,
+        EnemyBehavior.Sniper or EnemyBehavior.Commander or EnemyBehavior.Bulldozer or EnemyBehavior.Howitzer or EnemyBehavior.Phantom => 330,
         EnemyBehavior.Shy => 300,
         EnemyBehavior.Aggressive => 250,
         EnemyBehavior.Flanker => 250,
@@ -42,14 +39,18 @@ public static class EnemyAi
             enemy.WanderTimer = 0.8 + random.NextDouble() * 1.2;
         }
 
-        var (moveX, moveY) = seesPlayer ? ChooseMove(enemy, distance, toPlayer) : Direction(toPlayer);
-        Drive(enemy, moveX, moveY, map, dt);
+        if (!enemy.Type.IsBoss || !BossAi.TryMove(enemy, toPlayer, map, dt))
+        {
+            var (moveX, moveY) = seesPlayer ? ChooseMove(enemy, distance, toPlayer) : Direction(toPlayer);
+            Drive(enemy, moveX, moveY, map, dt);
+        }
 
         double barrelTarget = seesPlayer ? toPlayer : enemy.Angle;
         enemy.BarrelAngle = RotateTowards(enemy.BarrelAngle, barrelTarget, enemy.Type.BarrelTurnSpeed * dt);
 
         bool inRange = seesPlayer && distance <= EngagementRange(enemy.Behavior);
         bool canHit = inRange && Math.Abs(AngleDifference(enemy.BarrelAngle, toPlayer)) < AimTolerance;
+        if (enemy.Type.IsBoss) return BossAi.Update(enemy, inRange, canHit, dt);
         switch (enemy.Behavior)
         {
             case EnemyBehavior.Kamikaze:
@@ -59,8 +60,6 @@ public static class EnemyAi
                 if (enemy.AttackTimer > 0 || !seesPlayer || distance > 400) return EnemyAction.None;
                 enemy.AttackTimer = MineInterval;
                 return EnemyAction.LayMine;
-            case EnemyBehavior.Boss:
-                return BossAi.Update(enemy, inRange, canHit, dt);
         }
 
         enemy.FireTimer -= dt;
@@ -90,10 +89,16 @@ public static class EnemyAi
                 return forward;
             case EnemyBehavior.Heavy:
                 return distance > 170 ? forward : (0, 0);
-            case EnemyBehavior.Boss:
+            case EnemyBehavior.Commander:
                 return distance > 210 ? forward : Scale(sideways, 0.6);
+            case EnemyBehavior.Bulldozer:
+                return distance > 160 ? forward : Scale(sideways, 0.8);
+            case EnemyBehavior.Howitzer:
+                if (distance > 310) return forward;
+                return distance < 220 ? back : Scale(sideways, 0.5);
             case EnemyBehavior.Circler:
             case EnemyBehavior.MineLayer:
+            case EnemyBehavior.Phantom:
                 double pull = Math.Clamp((distance - (enemy.Behavior == EnemyBehavior.Circler ? 180 : 220)) / 60, -1, 1);
                 return (sideways.X + forward.X * pull, sideways.Y + forward.Y * pull);
             case EnemyBehavior.Sniper:

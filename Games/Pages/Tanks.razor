@@ -49,8 +49,8 @@
 
         <div class="hud-status">
             <div id="hudScore">@_hud.Score</div>
-            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : _hud.BossPercent > 0 ? $"Wave {_hud.Wave} · Boss" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
-            @if (_hud.BossPercent > 0)
+            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : _hud.Boss != "" ? $"Wave {_hud.Wave} · {_hud.Boss}" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
+            @if (_hud.Boss != "")
             {
                 <div class="hud-bar boss" role="img" aria-label="Boss health @_hud.BossPercent%"><span style="width:@(_hud.BossPercent)%"></span></div>
             }
@@ -110,6 +110,26 @@
             <div class="panel @(_hud.Phase == GamePhase.Upgrading ? "wide" : "")">
                 @switch (_hud.Phase)
                 {
+                    case var _ when _isSettingsOpen:
+                        var settings = _progress.Settings;
+                        <h1>Settings</h1>
+                        <div class="settings">
+                            <label for="musicVolume">Music</label>
+                            <input id="musicVolume" type="range" min="0" max="100" step="10" value="@settings.MusicVolume"
+                                   @onchange='e => ChangeVolume("music", settings with { MusicVolume = Number(e) })' />
+                            <label for="effectsVolume">Effects</label>
+                            <input id="effectsVolume" type="range" min="0" max="100" step="10" value="@settings.EffectsVolume"
+                                   @onchange='e => ChangeVolume("effects", settings with { EffectsVolume = Number(e) })' />
+                            <label for="vibration">Vibration</label>
+                            <input id="vibration" type="checkbox" checked="@settings.Vibration"
+                                   @onchange="e => ChangeSettings(settings with { Vibration = e.Value is true })" />
+                            <label for="screenShake">Screen shake</label>
+                            <input id="screenShake" type="checkbox" checked="@settings.ScreenShake"
+                                   @onchange="e => ChangeSettings(settings with { ScreenShake = e.Value is true })" />
+                        </div>
+                        <button type="button" class="primary" @onclick="CloseSettings">Done</button>
+                        break;
+
                     case GamePhase.Ready:
                         <h1>Tank Battle</h1>
                         <p>Survive wave after wave of enemy tanks.</p>
@@ -130,7 +150,7 @@
                         }
                         @WorldPicker
                         <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
-                        <a href="about">About</a>
+                        @MenuLinks
                         break;
 
                     case GamePhase.Paused:
@@ -138,7 +158,7 @@
                         <p class="owned">@OwnedUpgrades</p>
                         <button type="button" class="primary" @onclick="StartOrResume">Resume</button>
                         <button type="button" @onclick="StartNewGame">Restart</button>
-                        <a href="about">About</a>
+                        @MenuLinks
                         break;
 
                     case GamePhase.Upgrading:
@@ -156,7 +176,7 @@
                                     <span>@upgrade.Description</span>
                                     @if (level > 0)
                                     {
-                                        <small>Level @(level + 1) of @upgrade.MaxLevel</small>
+                                        <small>Level @(level + 1)@(upgrade.IsEndless ? "" : $" of {upgrade.MaxLevel}")</small>
                                     }
                                 </button>
                             }
@@ -188,6 +208,14 @@
 </div>
 
 @code {
+    private static int Number(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out int number) ? number : 0;
+
+    private RenderFragment MenuLinks =>
+        @<div class="links">
+            <button type="button" class="link" @onclick="OpenSettings">Settings</button>
+            <a href="about">About</a>
+        </div>;
+
     private RenderFragment WorldPicker =>
         @<div class="worlds" role="group" aria-label="World">
             @foreach (var world in Enum.GetValues<World>())

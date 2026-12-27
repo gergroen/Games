@@ -11,7 +11,10 @@ const TANK_COLORS = {
   Kamikaze: { hull: '#3a3b36' },
   MineLayer: { hull: '#5b6470' },
   Heavy: { hull: '#59636d', turret: '#7f8b96' },
-  Boss: { hull: '#4a1414', turret: '#8c1d1d' }
+  Commander: { hull: '#4a1414', turret: '#8c1d1d' },
+  Bulldozer: { hull: '#9a6410', turret: '#d79a26' },
+  Howitzer: { hull: '#434b2c', turret: '#77824a' },
+  Phantom: { hull: '#1b2533', turret: '#31455e' }
 };
 
 /** Draws a tank with the size of a normal one; the caller scales it to the real size. */
@@ -23,7 +26,10 @@ export function drawTankShape(ctx, tank, time) {
   if (tank.kind === 'Kamikaze') drawExplosives(ctx, time);
   else if (tank.kind === 'MineLayer') drawMineRack(ctx);
   else if (tank.kind === 'Heavy') drawArmor(ctx, time);
-  else if (tank.kind === 'Boss') drawBossTrim(ctx);
+  else if (tank.kind === 'Commander') drawCommanderTrim(ctx);
+  else if (tank.kind === 'Bulldozer') drawBlade(ctx);
+  else if (tank.kind === 'Howitzer') drawAmmunition(ctx);
+  else if (tank.kind === 'Phantom') drawStealthPlates(ctx, time);
   ctx.restore();
 
   if (!colors.turret) return;
@@ -59,24 +65,29 @@ function drawHull(ctx, tank, colors) {
   ctx.fillRect(-16, -5, 5, 10); // engine grille shows which side is the back
 }
 
+/** The barrels of a tank: [y, thickness, length] of each. */
+const BARRELS = {
+  Commander: [[-4.5, 4, 27], [4.5, 4, 27]],
+  Bulldozer: [[0, 8, 34]],
+  Howitzer: [[0, 9, 38]],
+  Phantom: [[0, 3.5, 32]],
+  Heavy: [[0, 9, 29]]
+};
+const NORMAL_BARREL = [[0, 7, 29]];
+const TURRET_SIZES = { Commander: 11, Howitzer: 12.5, Phantom: 9 };
+
 function drawTurret(ctx, colors, kind) {
   ctx.fillStyle = '#2b2c27';
-  if (kind === 'Boss') {
-    for (const y of [-6.5, 2.5]) {
-      ctx.fillRect(4, y, 21, 4);
-      ctx.fillRect(22, y - 1, 5, 6);
-    }
-  } else {
-    const thickness = kind === 'Heavy' ? 9 : 7;
-    ctx.fillRect(4, -thickness / 2, 23, thickness);
-    ctx.fillRect(23, -thickness / 2 - 1.5, 6, thickness + 3);
+  for (const [y, thickness, length] of BARRELS[kind] ?? NORMAL_BARREL) {
+    ctx.fillRect(4, y - thickness / 2, length - 4, thickness);
+    ctx.fillRect(length - 6, y - thickness / 2 - 1.5, 6, thickness + 3);
   }
   ctx.fillStyle = colors.turret;
-  circle(ctx, 0, 0, kind === 'Boss' ? 11 : 10);
-  ctx.strokeStyle = kind === 'Boss' ? '#e0b040' : 'rgba(0,0,0,0.4)';
+  circle(ctx, 0, 0, TURRET_SIZES[kind] ?? 10);
+  ctx.strokeStyle = { Commander: '#e0b040', Phantom: '#5fd0ff' }[kind] ?? 'rgba(0,0,0,0.4)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  if (kind === 'Boss') {
+  if (kind === 'Commander') {
     ctx.fillStyle = '#e0b040';
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -122,7 +133,68 @@ function drawArmor(ctx, time) {
   roundedRect(ctx, -21, -8, 7, 16, 2);
 }
 
-function drawBossTrim(ctx) {
+/** The blade that it rams with, with warning stripes. */
+function drawBlade(ctx) {
+  ctx.fillStyle = '#3a3b36';
+  ctx.fillRect(16, -12, 6, 4);
+  ctx.fillRect(16, 8, 6, 4);
+  ctx.fillStyle = '#d8dde0';
+  roundedRect(ctx, 21, -23, 6, 46, 2);
+  ctx.fillStyle = '#1d1d1b';
+  for (let y = -21; y < 20; y += 9) {
+    ctx.beginPath();
+    ctx.moveTo(21, y + 4);
+    ctx.lineTo(27, y);
+    ctx.lineTo(27, y + 4);
+    ctx.lineTo(21, y + 8);
+    ctx.fill();
+  }
+  for (const y of [-7, 7]) { // exhausts
+    ctx.fillStyle = '#1d1d1b';
+    circle(ctx, -15, y, 2.8);
+    ctx.fillStyle = '#6b6c63';
+    circle(ctx, -15, y, 1.4);
+  }
+}
+
+/** Racks full of shells, and feet that keep it steady when it fires. */
+function drawAmmunition(ctx) {
+  ctx.fillStyle = '#2b2c27';
+  for (const [x, y] of [[-19, -22], [-19, 17], [12, -22], [12, 17]]) roundedRect(ctx, x, y, 8, 5, 1.5);
+  for (const y of [-15, 11]) {
+    for (let x = -13; x < 12; x += 5) {
+      ctx.fillStyle = '#c9a23c';
+      ctx.fillRect(x, y, 3.4, 4);
+      ctx.fillStyle = '#8c3a22';
+      ctx.fillRect(x + 2, y, 1.4, 4);
+    }
+  }
+}
+
+/** Slanted plates with lights that glow slowly. */
+function drawStealthPlates(ctx, time) {
+  ctx.fillStyle = '#26354a';
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(23, side * 5);
+    ctx.lineTo(12, side * 19);
+    ctx.lineTo(-20, side * 19);
+    ctx.lineTo(-15, side * 10);
+    ctx.lineTo(10, side * 9);
+    ctx.fill();
+  }
+  ctx.strokeStyle = `rgba(95,208,255,${0.6 + Math.sin(time * 3) * 0.3})`;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(20, side * 7);
+    ctx.lineTo(11, side * 16.5);
+    ctx.lineTo(-16, side * 16.5);
+  }
+  ctx.stroke();
+}
+
+function drawCommanderTrim(ctx) {
   ctx.fillStyle = '#1d1d1b';
   roundedRect(ctx, -15, -20, 32, 5, 2);
   roundedRect(ctx, -15, 15, 32, 5, 2);

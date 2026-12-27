@@ -16,6 +16,8 @@ let engine = null;
 let isLoadingSounds = false;
 let isLoadingMusic = false;
 let muted = false;
+let volumes = { music: 1, effects: 1 }; // chosen by the player
+let isPreviewingMusic = false;
 let isBossWave = false;
 const recordings = new Map(); // name of a sound -> its recording
 const lastPlayed = new Map();
@@ -33,10 +35,28 @@ export function unlock() {
   if (context.state !== 'running') context.resume().catch(() => {});
 }
 
-export function setMuted(value) {
-  muted = value;
+/** The volumes are percentages. */
+export function applySettings({ musicVolume, effectsVolume }, isMuted) {
+  muted = isMuted;
+  volumes = { music: loudness(musicVolume), effects: loudness(effectsVolume) };
   mixer?.master.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.02);
+  if (mixer) applyVolumes();
   if (!muted) prepareSounds();
+}
+
+/** Our ears do not hear half the signal as half as loud; a square is a lot closer. */
+const loudness = percentage => (percentage / 100) ** 2;
+
+function applyVolumes() {
+  mixer.music.gain.setTargetAtTime(MUSIC_VOLUME * volumes.music, context.currentTime, 0.02);
+  mixer.effects.gain.setTargetAtTime(EFFECTS_VOLUME * volumes.effects, context.currentTime, 0.02);
+  mixer.engine.gain.setTargetAtTime(ENGINE_VOLUME * volumes.effects, context.currentTime, 0.02);
+}
+
+/** Plays a shot, or the music until this is called with something else. */
+export function preview(sound) {
+  isPreviewingMusic = sound === 'music';
+  if (sound === 'effects' && context) play('PlayerFire', 1, 0);
 }
 
 /** Silences everything when the page is no longer visible. */
@@ -61,7 +81,8 @@ export const getState = () => ({
   sounds: [...recordings.keys()],
   isMusicReady: music?.isReady ?? false,
   music: music?.isPlaying ? (music.isAngry ? 'angry' : 'calm') : 'silent',
-  isEngineRunning: engine?.isRunning ?? false
+  isEngineRunning: engine?.isRunning ?? false,
+  volumes: mixer ? { music: mixer.music.gain.value, effects: mixer.effects.gain.value, engine: mixer.engine.gain.value } : null
 });
 
 /** Loads all sounds in the background. That is allowed before the first click, so they are ready when the game starts. */
@@ -75,7 +96,7 @@ function prepareSounds() {
 
 /** The music is a lot bigger, so it is only loaded when the player gets further than the first wave. */
 function prepareMusic() {
-  if (muted || isLoadingMusic) return;
+  if (muted || volumes.music === 0 || isLoadingMusic) return;
   isLoadingMusic = true;
   music.load().catch(reportMissing);
 }
@@ -95,13 +116,13 @@ function createMixer(context) {
   limiter.connect(master).connect(context.destination);
 
   const effects = context.createGain();
-  effects.gain.value = EFFECTS_VOLUME;
+  effects.gain.value = EFFECTS_VOLUME * volumes.effects;
   effects.connect(limiter);
   const music = context.createGain();
-  music.gain.value = MUSIC_VOLUME;
+  music.gain.value = MUSIC_VOLUME * volumes.music;
   music.connect(limiter);
   const engine = context.createGain();
-  engine.gain.value = ENGINE_VOLUME;
+  engine.gain.value = ENGINE_VOLUME * volumes.effects;
   engine.connect(limiter);
   return { master, effects, music, engine };
 }
@@ -121,8 +142,11 @@ export function update(frame, dt = 0) {
   if (frame.phase === 'Playing' && recordings.has('Engine')) engine.run(recordings.get('Engine'), frame.player, dt);
   else engine.stop();
 
-  const boss = frame.enemies.find(enemy => enemy.kind === 'Boss');
-  if (!boss || frame.phase === 'GameOver') music.stop(boss ? 1.5 : 0.4);
+  const boss = frame.enemies.find(enemy => enemy.boss);
+  if (isPreviewingMusic) {
+    prepareMusic();
+    music.play(false);
+  } else if (!boss || frame.phase === 'GameOver') music.stop(boss ? 1.5 : 0.4);
   else if (frame.phase === 'Paused') music.pause();
   else {
     prepareMusic();

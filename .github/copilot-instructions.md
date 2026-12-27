@@ -17,6 +17,7 @@ dotnet format --verify-no-changes    # must pass before committing
 
 - Game rules go in `Games/Services/` and never depend on the screen. `BattlefieldService` takes a `Random`, so tests are repeatable.
 - `Games/wwwroot/js/tanks/` only handles input, drawing and sound. It gets everything it draws from `FrameState`.
+- `FrameState` goes to JavaScript as a row of numbers. When you change it, change `FrameWriter.cs` and `bridge.js` in the same order.
 - `Tanks.razor` shows the HUD and the menus. It only renders when a value in the `Hud` record changes; do not call `StateHasChanged` for every frame.
 - Styles for the game are in `wwwroot/css/tanks.css`.
 
@@ -25,6 +26,8 @@ dotnet format --verify-no-changes    # must pass before committing
 - Use relative addresses (`about`, not `/about`), because the site is published in a subfolder.
 - Never change files after `dotnet publish`: the service worker checks their hashes and then refuses to install.
 - Enemies must not fire from outside the screen. Keep `EnemyAi.EngagementRange` below half of `VIEW_SIZE` in `renderer.js`.
+- A new kind of event needs a sound: an mp3 in `wwwroot/audio` and a line in `sounds.js`.
+- In menus and pauses the loop runs slower to save the battery. Actions of the player must set `nextTime = 0`, so they work at once.
 - Listeners, timers and loops must stop when the page is left. `game.js` uses one `AbortController` for this.
 - Add a unit test for a change in the rules and an E2E test for a change that the player sees.
 - Check a visible change on a wide screen and on a phone in portrait.

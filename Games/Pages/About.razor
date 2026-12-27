@@ -1,53 +1,28 @@
 @page "/about"
 <PageTitle>About - Tank Battle</PageTitle>
 
-<div class="container py-4">
-    <div class="row justify-content-center">
-        <div class="col-md-8">
-            <div class="card">
-                <div class="card-header">
-                    <h1 class="h3 mb-0">
-                        <span class="bi bi-info-circle"></span> About Tank Battle
-                    </h1>
-                </div>
-                <div class="card-body">
-                    <p class="lead">Survive wave after wave of enemy tanks. Play with keyboard and mouse, a gamepad or on a touch screen, also without an internet connection.</p>
+<div class="page">
+    <h1>About Tank Battle</h1>
+    <p>Survive wave after wave of enemy tanks. Play with keyboard and mouse, a gamepad or on a touch screen, also without an internet connection.</p>
 
-                    <h2 class="h6">Technology stack</h2>
-                    <ul>
-                        <li>Blazor WebAssembly (.NET 10)</li>
-                        <li>Bootstrap 5 UI Framework</li>
-                        <li>HTML5 Canvas Graphics</li>
-                        <li>Web Audio API</li>
-                        <li>Gamepad API Support</li>
-                        <li>Progressive Web App (PWA)</li>
-                    </ul>
+    <h2>Technology</h2>
+    <ul>
+        <li>Blazor WebAssembly (.NET 10)</li>
+        <li>HTML canvas</li>
+        <li>Web Audio API</li>
+        <li>Gamepad API</li>
+        <li>Progressive web app</li>
+    </ul>
 
-                    <div class="mt-4 p-3 bg-light rounded">
-                        <h2 class="h6 mb-3">Version information</h2>
-                        <div class="row">
-                            <div class="col-sm-4"><strong>Version:</strong></div>
-                            <div class="col-sm-8">@VersionInfo.Version</div>
-                        </div>
-                        <div class="row">
-                            <div class="col-sm-4"><strong>Build Time:</strong></div>
-                            <div class="col-sm-8">@VersionInfo.BuildTime</div>
-                        </div>
-                        <div class="row">
-                            <div class="col-sm-4"><strong>Framework:</strong></div>
-                            <div class="col-sm-8">@VersionInfo.Framework</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="card-footer text-muted">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span>Built with ❤️ using Blazor</span>
-                        <a href="" class="btn btn-primary btn-sm">
-                            <span class="bi bi-house"></span> Back to the game
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    <h2>Version</h2>
+    <dl>
+        <dt>Version</dt>
+        <dd>@VersionInfo.Version</dd>
+        <dt>Build time</dt>
+        <dd>@VersionInfo.BuildTime</dd>
+        <dt>Framework</dt>
+        <dd>@VersionInfo.Framework</dd>
+    </dl>
+
+    <a href="" class="button">Back to the game</a>
 </div>

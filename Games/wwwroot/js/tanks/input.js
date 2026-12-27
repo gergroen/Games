@@ -29,11 +29,13 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
   let padDirection = null;
 
   const isButton = target => target instanceof Element && target.closest('button, a') !== null;
+  const isSetting = target => target instanceof HTMLInputElement;
 
   window.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     // A focused button keeps its own Space and Enter
     if (isButton(e.target) && (e.code === 'Space' || e.code === 'Enter')) return;
+    if (isSetting(e.target) && e.code !== 'Escape') return; // the arrow keys move a slider
     if (e.code in ACTION_KEYS) {
       if (!e.repeat) actions.push(ACTION_KEYS[e.code]);
       e.preventDefault();

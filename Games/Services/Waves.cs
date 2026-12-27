@@ -10,28 +10,52 @@ public static class Waves
     public const int MineLayerWave = 4;
     public const int HeavyWave = 6;
 
+    /// <summary>From this wave on there is nothing new; the same enemies just keep getting stronger.</summary>
+    public const int EndlessWave = 21;
+
+    // Damage grows faster than health, so that late waves become more dangerous instead of only longer
+    private const double HealthGrowth = 1.035;
+    private const double DamageGrowth = 1.055;
+
+    private static readonly EnemyBehavior[] Bosses =
+        [EnemyBehavior.Commander, EnemyBehavior.Bulldozer, EnemyBehavior.Howitzer, EnemyBehavior.Phantom];
+
     public static bool IsBossWave(int wave) => wave > 0 && wave % BossInterval == 0;
 
+    /// <summary>The bosses take turns.</summary>
+    public static EnemyBehavior BossOf(int wave) => Bosses[(wave / BossInterval - 1) % Bosses.Length];
+
+    /// <summary>True when the player has already beaten this boss in an earlier wave of the same game.</summary>
+    public static bool IsVeteranBoss(int wave) => wave / BossInterval > Bosses.Length;
+
     /// <summary>The number of enemies at the start of a wave. A boss only has a few helpers.</summary>
-    public static int EnemyCount(int wave) =>
-        IsBossWave(wave) ? 2 + wave / BossInterval : Math.Min(2 + wave - wave / BossInterval, 12);
+    public static int EnemyCount(int wave) => IsBossWave(wave)
+        ? 2 + Math.Min(wave / BossInterval, Bosses.Length)
+        : Math.Min(2 + wave - wave / BossInterval, 12);
 
-    public static int EnemyHp(int wave) => Math.Min(40 + 10 * (wave - 1), 240);
+    public static int EnemyHp(int wave) => (int)(Math.Min(40 + 10 * (wave - 1), 240) * Growth(HealthGrowth, wave));
 
-    public static int BossHp(int wave) => 200 + 400 * (wave / BossInterval);
+    public static int BossHp(int wave) => (int)((200 + 400 * (wave / BossInterval)) * Growth(HealthGrowth, wave));
+
+    /// <summary>How much more damage the enemies do than in the first waves.</summary>
+    public static double DamageFactor(int wave) => Growth(DamageGrowth, wave);
+
+    /// <summary>In the long run this grows faster than the endless upgrades, so every game ends some day.</summary>
+    private static double Growth(double perWave, int wave) => Math.Min(Math.Pow(perWave, Math.Max(0, wave - EndlessWave + 1)), 100_000);
 
     public static List<EnemyBehavior> Compose(int wave, Random random)
     {
         var enemies = new List<EnemyBehavior>();
         if (IsBossWave(wave))
         {
-            enemies.Add(EnemyBehavior.Boss);
+            enemies.Add(BossOf(wave));
         }
         else
         {
-            Add(EnemyBehavior.Kamikaze, KamikazeWave, 1 + wave / 4);
-            Add(EnemyBehavior.MineLayer, MineLayerWave, 1 + wave / 8);
-            Add(EnemyBehavior.Heavy, HeavyWave, wave / 6);
+            int variety = Math.Min(wave, EndlessWave - 1); // there must be room for normal enemies as well
+            Add(EnemyBehavior.Kamikaze, KamikazeWave, 1 + variety / 4);
+            Add(EnemyBehavior.MineLayer, MineLayerWave, 1 + variety / 8);
+            Add(EnemyBehavior.Heavy, HeavyWave, variety / 6);
         }
 
         var normal = NormalBehaviors(wave);
@@ -51,8 +75,15 @@ public static class Waves
         KamikazeWave => "New: kamikaze tank. Destroy it before it reaches you",
         MineLayerWave => "New: minelayer. Shoot the mines or drive around them",
         HeavyWave => "New: heavy tank. Only its back is vulnerable",
-        BossInterval => "Shoot down its missiles or take cover",
-        _ => ""
+        EndlessWave => "From here on every wave is stronger than the last",
+        _ when !IsBossWave(wave) => "",
+        _ => BossOf(wave) switch
+        {
+            EnemyBehavior.Bulldozer => "Step aside when it charges. Hitting a wall stuns it",
+            EnemyBehavior.Howitzer => "Stay out of the red circles. Walls do not stop its barrage",
+            EnemyBehavior.Phantom => "It can become invisible, but it still leaves tracks",
+            _ => "Shoot down its missiles or take cover"
+        }
     };
 
     private static EnemyBehavior[] NormalBehaviors(int wave) => wave switch

@@ -38,13 +38,61 @@ public class UpgradeTests
     }
 
     [TestMethod]
-    public void Upgrades_NeverPassTheirMaximum_AndTheGameGoesOnWithoutThem()
+    public void Upgrades_NeverRunOut()
     {
         var game = TestGame.Start();
+        for (int wave = 1; wave < 40; wave++)
+        {
+            game.SkipToWave(wave);
+            game.Enemies.Clear();
+            game.Run(2);
+            Assert.AreEqual(GamePhase.Upgrading, game.Phase);
+            Assert.HasCount(3, game.UpgradeChoices.Distinct());
 
-        game.SkipToWave(30);
+            // The endless ones only fill the empty places
+            var limited = Upgrade.All.Where(u => !u.IsEndless && game.Player.UpgradeLevel(u.Type) < u.MaxLevel).ToList();
+            Assert.HasCount(Math.Min(3, limited.Count), game.UpgradeChoices.Where(limited.Contains));
+        }
 
-        foreach (var upgrade in Upgrade.All) Assert.AreEqual(upgrade.MaxLevel, game.Player.UpgradeLevel(upgrade.Type), upgrade.Name);
+        foreach (var upgrade in Upgrade.All.Where(u => !u.IsEndless)) Assert.AreEqual(upgrade.MaxLevel, game.Player.UpgradeLevel(upgrade.Type), upgrade.Name);
+        Assert.IsGreaterThanOrEqualTo(20, Upgrade.All.Where(u => u.IsEndless).Sum(u => game.Player.UpgradeLevel(u.Type)));
+    }
+
+    [TestMethod]
+    public void Ammunition_ImprovesEveryWeapon()
+    {
+        var game = StartWith([.. Enumerable.Repeat(UpgradeType.Ammunition, 5)]);
+        var enemy = game.AddTarget(300, 0, hp: 1000);
+
+        game.Update(TestGame.FrameTime, new PlayerInput(0, 0, 1, 0, true, Missile: true));
+
+        Assert.AreEqual(15, game.Projectiles.Single(p => !p.IsMissile).Damage);
+        Assert.AreEqual(120, game.Projectiles.Single(p => p.IsMissile).Damage);
+        game.Run(2);
+        Assert.AreEqual(1000 - 135, enemy.Hp);
+    }
+
+    [TestMethod]
+    public void SupplyDrop_AndPlating_HelpAtOnce()
+    {
+        var game = TestGame.Start();
+        game.SkipToWave(26);
+        while (!(game.Player.UpgradeLevel(UpgradeType.SupplyDrop) > 0 && game.Player.UpgradeLevel(UpgradeType.Plating) > 0))
+        {
+            game.SkipToWave(game.Wave + 1);
+            game.Enemies.Clear();
+            game.Run(2);
+            var player = game.Player;
+            (player.Hp, player.Missiles, player.Airstrikes) = (10, 0, 0);
+            int maxHp = player.MaxHp;
+            int index = Math.Max(0, game.UpgradeChoices.ToList().FindIndex(u => u.Type is UpgradeType.SupplyDrop or UpgradeType.Plating && player.UpgradeLevel(u.Type) == 0));
+            var type = game.UpgradeChoices[index].Type;
+
+            game.ChooseUpgrade(index);
+
+            if (type == UpgradeType.SupplyDrop) Assert.AreEqual((maxHp, game.MissileCapacity, 1), (player.Hp, player.Missiles, player.Airstrikes));
+            if (type == UpgradeType.Plating) Assert.AreEqual((maxHp + 20, 30), (player.MaxHp, player.Hp));
+        }
     }
 
     [TestMethod]

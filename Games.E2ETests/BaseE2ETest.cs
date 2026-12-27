@@ -3,35 +3,42 @@ using Microsoft.Playwright;
 
 namespace Games.E2ETests;
 
-/// <summary>Starts the published site and one browser for all tests.</summary>
+/// <summary>Starts the published site and the browsers for all tests.</summary>
 [TestClass]
 public static class TestRun
 {
-    private static IPlaywright? _playwright;
-
+    public static IPlaywright Playwright { get; private set; } = null!;
     public static TestSite Site { get; private set; } = null!;
     public static IBrowser Browser { get; private set; } = null!;
+
+    /// <summary>The engine of Safari; null when it is not installed on this computer.</summary>
+    public static IBrowser? WebKit { get; private set; }
+
+    /// <summary>True on the build server, where everything has to be there.</summary>
+    public static bool IsBuildServer => Environment.GetEnvironmentVariable("CI") == "true";
 
     [AssemblyInitialize]
     public static async Task Start(TestContext _)
     {
         Site = await TestSite.StartAsync(TestSite.PublishedFiles);
-        _playwright = await Playwright.CreateAsync();
+        Playwright = await Microsoft.Playwright.Playwright.CreateAsync();
 
         // Use the browser that is already there; otherwise the one from "playwright.ps1 install"
         const string chrome = "/usr/bin/google-chrome";
-        Browser = await _playwright.Chromium.LaunchAsync(new()
+        Browser = await Playwright.Chromium.LaunchAsync(new()
         {
             ExecutablePath = File.Exists(chrome) ? chrome : null,
             Channel = OperatingSystem.IsWindows() ? "msedge" : null
         });
+        if (IsBuildServer || File.Exists(Playwright.Webkit.ExecutablePath)) WebKit = await Playwright.Webkit.LaunchAsync();
     }
 
     [AssemblyCleanup]
     public static async Task Stop()
     {
+        if (WebKit is not null) await WebKit.CloseAsync();
         if (Browser is not null) await Browser.CloseAsync();
-        _playwright?.Dispose();
+        Playwright?.Dispose();
         if (Site is not null) await Site.DisposeAsync();
     }
 }
@@ -41,16 +48,20 @@ public abstract class BaseE2ETest
 {
     private readonly List<string> _errors = [];
 
+    public TestContext TestContext { get; set; } = null!;
+
     protected static string BaseUrl => TestRun.Site.Url;
     protected IBrowserContext Context { get; private set; } = null!;
     protected IPage Page { get; private set; } = null!;
 
+    protected virtual IBrowser Browser => TestRun.Browser;
     protected virtual BrowserNewContextOptions ContextOptions => new() { ViewportSize = new() { Width = 1280, Height = 720 } };
 
     [TestInitialize]
     public async Task OpenPage()
     {
-        Context = await TestRun.Browser.NewContextAsync(ContextOptions);
+        Context = await Browser.NewContextAsync(ContextOptions);
+        if (TestRun.IsBuildServer) await Context.Tracing.StartAsync(new() { Title = TestContext.TestDisplayName, Screenshots = true, Snapshots = true });
         Page = await Context.NewPageAsync();
         Page.SetDefaultTimeout(45_000); // a cold start of WebAssembly on a busy build server takes a while
         Page.PageError += (_, error) => _errors.Add(error);
@@ -59,18 +70,35 @@ public abstract class BaseE2ETest
     [TestCleanup]
     public async Task ClosePage()
     {
+        if (Context is null) return; // skipped
+        var errors = string.Join("\n", _errors);
+        if (TestRun.IsBuildServer)
+        {
+            bool isPassed = TestContext.CurrentTestOutcome == UnitTestOutcome.Passed && errors == "";
+            var name = string.Join("_", $"{GetType().Name}.{TestContext.TestDisplayName}".Split(Path.GetInvalidFileNameChars()));
+            await Context.Tracing.StopAsync(new() { Path = isPassed ? null : Path.Combine(AppContext.BaseDirectory, "traces", $"{name}.zip") });
+        }
         await Context.CloseAsync();
-        Assert.AreEqual("", string.Join("\n", _errors), "The page reported script errors");
+        Assert.AreEqual("", errors, "The page reported script errors");
     }
 
     protected ILocator StartButton => Page.Locator(".panel button.primary");
+    protected ILocator SettingsButton => Page.GetByRole(AriaRole.Button, new() { Name = "Settings" });
 
     /// <summary>Opens the game and waits until it can be started.</summary>
     protected async Task OpenGame(string path = "")
     {
         await Page.GotoAsync(BaseUrl + path);
-        await Assertions.Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
+        await WaitUntilLoaded();
     }
+
+    protected async Task ReloadGame()
+    {
+        await Page.ReloadAsync();
+        await WaitUntilLoaded();
+    }
+
+    private Task WaitUntilLoaded() => Assertions.Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
 
     protected async Task StartGame()
     {
@@ -89,13 +117,19 @@ public abstract class BaseE2ETest
     /// <summary>Waits until a JavaScript condition on the last "frame" is true.</summary>
     protected async Task WaitForFrame(string condition, int timeoutSeconds = 45)
     {
-        // Not WaitForFunctionAsync: that accepts the promise of an async function as "true"
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-        while (!await Page.EvaluateAsync<bool>($"async () => {{ const frame = {GetFrame}; return frame !== null && ({condition}); }}"))
-        {
-            if (DateTime.UtcNow > deadline) Assert.Fail($"Not true within {timeoutSeconds} seconds: {condition}");
-            await Page.WaitForTimeoutAsync(50);
-        }
+        // Looks at every frame: some things, such as a missile that hits at once, are gone after a few
+        bool isTrue = await Page.EvaluateAsync<bool>($$"""
+            async () => {
+                const end = performance.now() + {{timeoutSeconds * 1000}};
+                while (performance.now() < end) {
+                    const frame = {{GetFrame}};
+                    if (frame !== null && ({{condition}})) return true;
+                    await new Promise(requestAnimationFrame);
+                }
+                return false;
+            }
+            """);
+        Assert.IsTrue(isTrue, $"Not true within {timeoutSeconds} seconds: {condition}");
     }
 
     /// <summary>Starts a game as an experienced player, who easily wins the first wave.</summary>
@@ -127,6 +161,31 @@ public abstract class BaseE2ETest
         await Assertions.Expect(Page.Locator(".upgrade:enabled")).ToHaveCountAsync(3);
 
         static double Difference(JsonElement a, JsonElement b, string name) => a.GetProperty(name).GetDouble() - b.GetProperty(name).GetDouble();
+    }
+
+    /// <summary>Holds a joystick on the screen; x and y go from -1 to 1.</summary>
+    protected Task HoldStick(string name, double x, double y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """
+        (element, { x, y, pointerId }) => {
+            // Real touches cannot be held with two fingers in Playwright, so this sends the pointer events itself
+            element.setPointerCapture = () => { };
+            const r = element.getBoundingClientRect();
+            // The first event puts a finger on the stick; after that only a move has an effect
+            for (const type of ['pointerdown', 'pointermove']) {
+                element.dispatchEvent(new PointerEvent(type, {
+                    pointerId, pointerType: 'touch', bubbles: true, cancelable: true,
+                    clientX: r.x + r.width / 2 + x * r.width / 2, clientY: r.y + r.height / 2 + y * r.height / 2
+                }));
+            }
+        }
+        """, new { x, y, pointerId });
+
+    /// <summary>Checks that an element is completely on the screen.</summary>
+    protected async Task ShouldFit(string selector)
+    {
+        var box = (await Page.Locator(selector).BoundingBoxAsync())!;
+        var (width, height) = (Page.ViewportSize!.Width, Page.ViewportSize.Height);
+        Assert.IsTrue(box.X >= 0 && box.Y >= 0 && box.X + box.Width <= width && box.Y + box.Height <= height,
+            $"{selector} does not fit on {width}x{height}: it is {box.Width}x{box.Height} at {box.X}, {box.Y}");
     }
 
     private const string GetFrame = "(await import(new URL('js/tanks/game.js', document.baseURI).href)).getLastFrame()";

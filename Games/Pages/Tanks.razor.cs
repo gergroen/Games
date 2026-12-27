@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Games.Models.Tanks;
@@ -7,8 +8,9 @@ namespace Games.Pages;
 
 /// <summary>
 /// Shows the game and connects the JavaScript loop (wwwroot/js/tanks/game.js) to the simulation.
-/// JavaScript calls <see cref="Frame"/> for every animation frame.
+/// JavaScript calls <see cref="Frame"/> for every animation frame, through <see cref="FrameBridge"/>.
 /// </summary>
+[SupportedOSPlatform("browser")]
 public partial class Tanks : ComponentBase, IAsyncDisposable
 {
     /// <summary>Prevents that a shot fired at the last moment starts a new game or chooses an upgrade.</summary>
@@ -23,7 +25,9 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private DotNetObjectReference<Tanks>? _selfRef;
     private PlayerProgress _progress = new();
     private Hud _hud;
+    private bool _isDisposed;
     private bool _canUseFullscreen;
+    private bool _isSettingsOpen;
     private bool _isNewBest;
     private long _gameOverAt;
     private long _offeredAt;
@@ -31,7 +35,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     /// <summary>What the HUD shows. The page is only rendered again when one of these values changes.</summary>
     private readonly record struct Hud(
         GamePhase Phase, int Hp, int MaxHp, int Level, int XpPercent, int Wave, int Enemies, int Score,
-        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int DroneTime, int Missiles, int Airstrikes, int BossPercent,
+        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int DroneTime, int Missiles, int Airstrikes, string Boss, int BossPercent,
         string Banner, string BannerHint, bool CanRestart, bool CanChoose);
 
     private sealed record BrowserFeatures(bool Fullscreen);
@@ -49,16 +53,20 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
         _selfRef = DotNetObjectReference.Create(this);
         var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/tanks/game.js");
-        var features = await module.InvokeAsync<BrowserFeatures>("init", _selfRef, _container, _progress.Muted);
-        _canUseFullscreen = features.Fullscreen;
+        if (!_isDisposed)
+        {
+            FrameBridge.Game = this;
+            var features = await module.InvokeAsync<BrowserFeatures>("init", _selfRef, _container, _progress.Settings, _progress.Muted);
+            _canUseFullscreen = features.Fullscreen;
+        }
         _module = module;
-        StateHasChanged();
+        if (_isDisposed) await CloseModule(module); // the player already went to another page
+        else StateHasChanged();
     }
 
     // --- Called by JavaScript ---
 
-    [JSInvokable]
-    public FrameState Frame(double dt, PlayerInput input)
+    internal FrameState Frame(double dt, PlayerInput input)
     {
         Battlefield.Update(dt, input);
         var frame = Battlefield.TakeFrame();
@@ -85,14 +93,18 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     [JSInvokable]
     public void TogglePause()
     {
-        if (Battlefield.Phase == GamePhase.Paused) StartOrResume();
-        else Pause();
+        if (Battlefield.Phase == GamePhase.Playing) Pause();
+        else if (_isSettingsOpen || Battlefield.Phase == GamePhase.Paused) StartOrResume();
     }
 
     [JSInvokable]
     public void StartOrResume()
     {
-        if (Battlefield.Phase == GamePhase.Paused)
+        if (_isSettingsOpen)
+        {
+            CloseSettings();
+        }
+        else if (Battlefield.Phase == GamePhase.Paused)
         {
             Battlefield.Resume();
             FocusGame();
@@ -107,8 +119,38 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     public void ToggleMute()
     {
         _progress = _progress with { Muted = !_progress.Muted };
+        ApplySettings();
+        StateHasChanged();
+    }
+
+    // --- Settings ---
+
+    private void ApplySettings()
+    {
         SaveProgress();
-        _ = _module?.InvokeVoidAsync("setMuted", _progress.Muted);
+        _ = _module?.InvokeVoidAsync("applySettings", _progress.Settings, _progress.Muted);
+    }
+
+    private void ChangeSettings(GameSettings settings)
+    {
+        _progress = _progress with { Settings = settings };
+        ApplySettings();
+    }
+
+    /// <summary>Someone who changes a volume wants to hear it, so this also turns the sound on.</summary>
+    private void ChangeVolume(string sound, GameSettings settings)
+    {
+        _progress = _progress with { Muted = false };
+        ChangeSettings(settings);
+        _ = _module?.InvokeVoidAsync("previewSound", sound);
+    }
+
+    private void OpenSettings() => _isSettingsOpen = true;
+
+    private void CloseSettings()
+    {
+        _isSettingsOpen = false;
+        _ = _module?.InvokeVoidAsync("previewSound", (string?)null);
         StateHasChanged();
     }
 
@@ -191,33 +233,37 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         var player = Battlefield.Player;
         int levelStart = PlayerProgression.XpForLevel(player.Level);
         int levelEnd = PlayerProgression.XpForLevel(player.Level + 1);
-        var boss = Battlefield.Enemies.Find(e => e.Behavior == EnemyBehavior.Boss);
+        var boss = Battlefield.Enemies.Find(e => e.Type.IsBoss);
         return new Hud(
             Battlefield.Phase, player.Hp, player.MaxHp, player.Level,
             (player.Xp - levelStart) * 100 / (levelEnd - levelStart),
             Battlefield.Wave, Battlefield.Enemies.Count, Battlefield.Score,
             (int)Math.Ceiling(player.ShieldTime), (int)Math.Ceiling(player.FirePowerTime), (int)Math.Ceiling(player.SpeedBoostTime),
             (int)Math.Ceiling(Battlefield.Drone?.RemainingTime ?? 0), player.Missiles, player.Airstrikes,
-            boss is null ? 0 : Math.Max(1, boss.Hp * 100 / boss.MaxHp),
+            boss?.Behavior.ToString() ?? "", boss is null ? 0 : Math.Max(1, (int)(100.0 * boss.Hp / boss.MaxHp)),
             Battlefield.Banner, Battlefield.BannerHint, CanRestart, CanChoose);
     }
 
     public async ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         Pause(); // leaving the page pauses the game, so it can be resumed later
-        if (_module is not null)
+        if (_module is not null) await CloseModule(_module);
+        GC.SuppressFinalize(this);
+    }
+
+    private async Task CloseModule(IJSObjectReference module)
+    {
+        if (FrameBridge.Game == this) FrameBridge.Game = null;
+        try
         {
-            try
-            {
-                await _module.InvokeVoidAsync("dispose");
-                await _module.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-                // The page is already gone.
-            }
+            await module.InvokeVoidAsync("dispose");
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // The page is already gone.
         }
         _selfRef?.Dispose();
-        GC.SuppressFinalize(this);
     }
 }

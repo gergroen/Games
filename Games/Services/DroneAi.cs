@@ -42,7 +42,7 @@ public static class DroneAi
         {
             double dx = enemy.X - drone.X, dy = enemy.Y - drone.Y;
             double distance = dx * dx + dy * dy;
-            if (distance >= nearestDistance || !map.HasLineOfSight(drone.X, drone.Y, enemy.X, enemy.Y)) continue;
+            if (distance >= nearestDistance || enemy.IsCloaked || !map.HasLineOfSight(drone.X, drone.Y, enemy.X, enemy.Y)) continue;
             nearest = enemy;
             nearestDistance = distance;
         }

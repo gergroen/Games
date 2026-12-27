@@ -7,6 +7,9 @@
         'You can shoot mines and the missiles of a boss.',
         'Shoot a kamikaze near other enemies and it takes them along.',
         'Every fifth wave has a boss. Beating it gives you two upgrades.',
+        'There are four bosses, and each has its own weak spot.',
+        'Lead a charging Bulldozer into a wall and it is stunned.',
+        'The Phantom can disappear, but it still leaves tracks.',
         'Save your missiles. They go right through the armor of a heavy tank.',
         'You can keep two airstrikes. The jets also hit enemies behind walls.',
         'Soft sand slows every tank down, and on ice you slide.'
