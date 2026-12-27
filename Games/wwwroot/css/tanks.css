@@ -295,6 +295,30 @@
     font-weight: 700;
 }
 
+.tank-game .links { display: flex; justify-content: center; gap: 1.5rem; }
+
+.tank-game .panel .link {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: #b9d6f2;
+    font-weight: inherit;
+    text-decoration: underline;
+}
+
+.tank-game .settings {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 1rem 1.5rem;
+    padding: .5rem 0;
+    text-align: left;
+}
+
+.tank-game .settings input { accent-color: #58c13f; }
+.tank-game .settings [type="range"] { width: 100%; height: 1.75rem; }
+.tank-game .settings [type="checkbox"] { justify-self: end; width: 1.5rem; height: 1.5rem; }
+
 /* Choice of a world */
 .tank-game .worlds {
     display: grid;

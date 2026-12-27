@@ -57,7 +57,7 @@ public class MapGeneratorTests
     [DynamicData(nameof(Worlds))]
     public void EverySpot_CanBeReached_ByEveryTank(World world)
     {
-        double[] sizes = [EnemyType.Of(EnemyBehavior.Kamikaze).Radius, EnemyType.Of(EnemyBehavior.Boss).Radius];
+        double[] sizes = [EnemyType.Of(EnemyBehavior.Kamikaze).Radius, EnemyType.Of(EnemyBehavior.Howitzer).Radius];
         for (int seed = 0; seed < Maps; seed++)
         {
             var map = MapGenerator.Generate(new Random(seed), Size, world);

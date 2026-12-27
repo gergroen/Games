@@ -46,4 +46,20 @@ public class ProgressTests
         Assert.AreEqual(0, PlayerProgressStore.Parse("""{"Xp":-5}""").Xp);
         Assert.AreEqual(1_000_000, PlayerProgressStore.Parse("""{"Xp":2147483647}""").Xp);
     }
+
+    [TestMethod]
+    [DataRow("""{"Xp":120}""")] // from before there were settings
+    [DataRow("""{"Xp":120,"Settings":null}""")]
+    [DataRow("""{"Xp":120,"Settings":{}}""")]
+    public void Settings_AreOn_WhenNothingIsStored(string json) =>
+        Assert.AreEqual(new GameSettings(100, 100, true, true), PlayerProgressStore.Parse(json).Settings);
+
+    [TestMethod]
+    public void Settings_AreStoredAndRead()
+    {
+        var progress = new PlayerProgress(120) { Settings = new GameSettings(30, 0, false, false) };
+
+        Assert.AreEqual(progress, PlayerProgressStore.Parse(System.Text.Json.JsonSerializer.Serialize(progress)));
+        Assert.AreEqual(new GameSettings(100, 0), PlayerProgressStore.Parse("""{"Settings":{"MusicVolume":900,"EffectsVolume":-1}}""").Settings);
+    }
 }

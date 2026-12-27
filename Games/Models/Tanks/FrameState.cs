@@ -9,13 +9,15 @@ public sealed record FrameState(
     ShotView[] Shots,
     PowerUpView[] PowerUps,
     MineView[] Mines,
+    StrikeView[] Strikes,
     DroneView? Drone,
     JetView[] Jets,
     GameEvent[] Events);
 
+/// <param name="Kind">The kind of enemy; the player has none.</param>
 public sealed record TankView(
-    int Id, double X, double Y, double Angle, double BarrelAngle, double Radius,
-    int Hp, int MaxHp, string Kind, bool Shielded, bool Warning);
+    int Id, double X, double Y, double Angle, double BarrelAngle, double Radius, int Hp, int MaxHp, EnemyBehavior? Kind,
+    bool Boss = false, bool Shielded = false, bool Warning = false, bool Cloaked = false, bool Stunned = false);
 
 public sealed record ShotView(double X, double Y, double Angle, Team Team, bool Missile, bool FromAir);
 
@@ -24,6 +26,9 @@ public sealed record DroneView(double X, double Y, double Angle);
 public sealed record JetView(double X, double Y, double Angle);
 
 public sealed record MineView(double X, double Y, bool Armed);
+
+/// <param name="Progress">From 0 to 1; then the shell comes down.</param>
+public sealed record StrikeView(double X, double Y, double Radius, double Progress);
 
 public sealed record PowerUpView(double X, double Y, PowerUpType Type, double RemainingTime);
 

@@ -27,8 +27,8 @@ if ('serviceWorker' in navigator) {
         toast.setAttribute('role', 'alert');
         toast.innerHTML = `
             <p>A new version is available.</p>
-            <button type="button" class="btn btn-light btn-sm">Update now</button>
-            <button type="button" class="btn btn-outline-light btn-sm">Later</button>`;
+            <button type="button" class="primary">Update now</button>
+            <button type="button">Later</button>`;
         const [update, later] = toast.querySelectorAll('button');
         update.addEventListener('click', () => worker.postMessage('SKIP_WAITING'));
         later.addEventListener('click', () => toast.remove());

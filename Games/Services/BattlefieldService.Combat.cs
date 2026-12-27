@@ -45,6 +45,17 @@ public partial class BattlefieldService
     private const double BossMissileTurnSpeed = 1.4;
     private const int BossRingShells = 14;
     private const int MaxBossHelpers = 4;
+    private const int ChargeDamage = 30;
+    private const int ScatteredMines = 5;
+    private const double SpiralTurn = 0.28; // between two volleys, in radians
+    private const int FanShells = 5;
+    private const double FanSpread = 0.2;
+
+    private const int BarrageShells = 6;
+    public const double StrikeDelay = 1.3; // for the first shell of a barrage; the others follow quickly
+    private const double StrikeInterval = 0.16;
+    private const double StrikeRadius = 62;
+    private const int StrikeDamage = 18;
 
     private const int KillXp = 10;
     private const int BossXp = 100;
@@ -81,7 +92,7 @@ public partial class BattlefieldService
         Player.Missiles--;
         _missileTimer = MissileInterval;
 
-        var missile = Fire(Player, Team.Player, angle, MissileDamage);
+        var missile = Fire(Player, Team.Player, angle, Player.WeaponDamage(MissileDamage));
         missile.Speed = MissileSpeed;
         missile.RemainingRange = MissileRange;
         missile.IsMissile = true;
@@ -99,7 +110,7 @@ public partial class BattlefieldService
         {
             double dx = enemy.X - Player.X, dy = enemy.Y - Player.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
-            if (distance > range) continue;
+            if (distance > range || enemy.IsCloaked) continue;
 
             double offAim = Math.Abs(EnemyAi.AngleDifference(Player.BarrelAngle, Math.Atan2(dy, dx)));
             double score = distance + 400 * offAim + (Map.HasLineOfSight(Player.X, Player.Y, enemy.X, enemy.Y) ? 0 : 600);
@@ -129,7 +140,7 @@ public partial class BattlefieldService
                 Speed = PlayerShellSpeed,
                 RemainingRange = PlayerShellRange,
                 OwnerTeam = Team.Player,
-                Damage = DroneDamage
+                Damage = Player.WeaponDamage(DroneDamage)
             });
             AddEvent(GameEventType.DroneFire, Drone.X, Drone.Y);
         }
@@ -146,14 +157,14 @@ public partial class BattlefieldService
             var enemy = Enemies[i];
             if (!enemy.IsAlive) continue;
 
-            bool wasWarning = enemy.IsWarning;
+            bool wasWarning = enemy.IsWarning, wasStunned = enemy.StunTime > 0, wasCloaked = enemy.IsCloaked;
             switch (EnemyAi.Update(enemy, Player, Map, _random, dt))
             {
                 case EnemyAction.Fire:
                     var shell = Fire(enemy, Team.Enemy, enemy.BarrelAngle + (_random.NextDouble() - 0.5) * 0.14, enemy.Type.ShotDamage);
                     AddEvent(GameEventType.EnemyFire, shell.X, shell.Y);
                     break;
-                case EnemyAction.LayMine: LayMine(enemy); break;
+                case EnemyAction.LayMine: LayMine(enemy.X, enemy.Y); break;
                 case EnemyAction.Detonate:
                     enemy.Hp = 0;
                     ExplodeKamikaze(enemy);
@@ -161,16 +172,24 @@ public partial class BattlefieldService
                 case EnemyAction.MissileSalvo: FireBossMissiles(enemy); break;
                 case EnemyAction.ShellRing: FireShellRing(enemy); break;
                 case EnemyAction.CallReinforcements: CallReinforcements(enemy); break;
+                case EnemyAction.Charge: AddEvent(GameEventType.Charge, enemy.X, enemy.Y); break;
+                case EnemyAction.ScatterMines: ScatterMines(enemy); break;
+                case EnemyAction.Barrage: StartBarrage(enemy); break;
+                case EnemyAction.ShellSpiral: FireSpiral(enemy); break;
+                case EnemyAction.ShellFan: FireFan(enemy); break;
             }
             if (enemy.IsWarning && !wasWarning) AddEvent(GameEventType.BossWarning, enemy.X, enemy.Y);
+            if (enemy.StunTime > 0 && !wasStunned) AddEvent(GameEventType.Crash, enemy.X, enemy.Y);
+            if (enemy.IsCloaked != wasCloaked) AddEvent(GameEventType.Cloak, enemy.X, enemy.Y);
+            if (enemy.ChargeTime > 0) RamPlayer(enemy);
         }
     }
 
-    private void LayMine(EnemyTank enemy)
+    private void LayMine(double x, double y)
     {
-        if (Mines.Count >= MaxMines || Mines.Any(m => IsNear(m.X, m.Y, enemy.X, enemy.Y, 60))) return;
-        Mines.Add(new Mine { X = enemy.X, Y = enemy.Y });
-        AddEvent(GameEventType.MineLaid, enemy.X, enemy.Y);
+        if (Mines.Count >= MaxMines || Mines.Any(m => IsNear(m.X, m.Y, x, y, 60))) return;
+        Mines.Add(new Mine { X = x, Y = y });
+        AddEvent(GameEventType.MineLaid, x, y);
     }
 
     private void FireBossMissiles(EnemyTank boss)
@@ -206,6 +225,71 @@ public partial class BattlefieldService
             AddEnemy(i == 0 ? EnemyBehavior.Kamikaze : EnemyBehavior.Aggressive, x, y);
             AddEvent(GameEventType.Reinforcement, x, y);
         }
+    }
+
+    /// <summary>A charging boss that hits the player pushes the tank away and stops.</summary>
+    private void RamPlayer(EnemyTank boss)
+    {
+        if (!IsNear(boss.X, boss.Y, Player.X, Player.Y, boss.Radius + Player.Radius + 4)) return;
+        boss.ChargeTime = 0;
+        Map.Move(Player, Math.Cos(boss.Angle) * 45, Math.Sin(boss.Angle) * 45);
+        DamagePlayer(ChargeDamage, Player.X, Player.Y);
+    }
+
+    /// <summary>Throws mines around itself, most of them towards the player.</summary>
+    private void ScatterMines(EnemyTank boss)
+    {
+        for (int i = 0; i < ScatteredMines; i++)
+        {
+            double angle = boss.BarrelAngle + (i - (ScatteredMines - 1) / 2.0) * 0.6;
+            double distance = 90 + _random.NextDouble() * 100;
+            double x = boss.X + Math.Cos(angle) * distance, y = boss.Y + Math.Sin(angle) * distance;
+            if (Map.IsFree(x, y, MineRadius)) LayMine(x, y);
+        }
+    }
+
+    private void FireSpiral(EnemyTank boss)
+    {
+        double angle = boss.BarrelAngle + Math.PI / 2 + boss.BurstsLeft * SpiralTurn * boss.Side;
+        for (int i = 0; i < 2; i++) Fire(boss, Team.Enemy, angle + i * Math.PI, boss.Type.ShotDamage);
+        AddEvent(GameEventType.EnemyFire, boss.X, boss.Y);
+    }
+
+    private void FireFan(EnemyTank boss)
+    {
+        for (int i = 0; i < FanShells; i++) Fire(boss, Team.Enemy, boss.BarrelAngle + (i - (FanShells - 1) / 2.0) * FanSpread, boss.Type.ShotDamage);
+        AddEvent(GameEventType.EnemyFire, boss.X, boss.Y);
+    }
+
+    /// <summary>Aims at where the player is, at where the player is going and at a few places around that.</summary>
+    private void StartBarrage(EnemyTank boss)
+    {
+        for (int i = 0; i < BarrageShells; i++)
+        {
+            double x = Player.X, y = Player.Y;
+            if (i == 1) (x, y) = (x + Player.VelocityX * StrikeDelay, y + Player.VelocityY * StrikeDelay);
+            if (i > 1)
+            {
+                double angle = _random.NextDouble() * Math.PI * 2, distance = 80 + _random.NextDouble() * 120;
+                (x, y) = (x + Math.Cos(angle) * distance, y + Math.Sin(angle) * distance);
+            }
+            Strikes.Add(new Strike { X = x, Y = y, Delay = StrikeDelay + i * StrikeInterval });
+        }
+        AddEvent(GameEventType.Barrage, boss.X, boss.Y);
+    }
+
+    /// <summary>The shells of a barrage come down from above, so nothing gives cover.</summary>
+    private void UpdateStrikes(double dt)
+    {
+        foreach (var strike in Strikes)
+        {
+            strike.Age += dt;
+            if (strike.Age < strike.Delay) continue;
+            AddEvent(GameEventType.Explosion, strike.X, strike.Y);
+            BlastEnemies(strike.X, strike.Y, StrikeRadius, Enemies.Find(e => e.Type.IsBoss));
+            if (IsNear(strike.X, strike.Y, Player.X, Player.Y, StrikeRadius)) DamagePlayer(StrikeDamage, strike.X, strike.Y);
+        }
+        Strikes.RemoveAll(s => s.Age >= s.Delay);
     }
 
     private void SeparateTanks()
@@ -430,7 +514,7 @@ public partial class BattlefieldService
     private void DamagePlayer(int damage, double x, double y)
     {
         if (!Player.IsAlive) return;
-        Player.Hp = Math.Max(0, Player.Hp - Player.DamageTaken(damage));
+        Player.Hp = Math.Max(0, Player.Hp - Player.DamageTaken((int)Math.Round(damage * Waves.DamageFactor(Wave))));
         AddEvent(GameEventType.PlayerHit, x, y);
         if (Player.IsAlive) return;
 
@@ -444,7 +528,7 @@ public partial class BattlefieldService
         enemy.Hp = Math.Max(0, enemy.Hp - damage);
         if (enemy.IsAlive) return;
 
-        bool isBoss = enemy.Behavior == EnemyBehavior.Boss;
+        bool isBoss = enemy.Type.IsBoss;
         AddEvent(isBoss ? GameEventType.BossKill : GameEventType.Kill, enemy.X, enemy.Y);
         Score += (50 + 10 * Wave) * enemy.Type.ScoreFactor + (isBoss ? BossScore : 0);
         if (Player.IsAlive) HealPlayer(RepairPerKill * Player.UpgradeLevel(UpgradeType.RepairCrew));

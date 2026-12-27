@@ -24,6 +24,7 @@ public partial class BattlefieldService
 
     private const int UpgradeCards = 3;
     private const int HullBonus = 25;
+    private const int PlatingBonus = 20;
     private const int RepairPerKill = 4;
 
     private const int MaxPowerUps = 4;
@@ -54,6 +55,7 @@ public partial class BattlefieldService
     public List<EnemyTank> Enemies { get; } = [];
     public List<Projectile> Projectiles { get; } = [];
     public List<Mine> Mines { get; } = [];
+    public List<Strike> Strikes { get; } = [];
     public List<PowerUp> PowerUps { get; } = [];
     public Drone? Drone { get; private set; }
 
@@ -136,13 +138,14 @@ public partial class BattlefieldService
         var frame = new FrameState(
             Phase,
             MapId,
-            ToView(Player, "Player", Player.ShieldTime > 0, false),
-            [.. Enemies.Select(e => ToView(e, e.Behavior.ToString(), false, e.IsWarning))],
-            [.. Projectiles.Select(p => new ShotView(Math.Round(p.X, 1), Math.Round(p.Y, 1), Math.Round(p.Angle, 3), p.OwnerTeam, p.IsMissile, p.IsFromAir))],
-            [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, Math.Round(p.RemainingTime, 1)))],
-            [.. Mines.Select(m => new MineView(Math.Round(m.X, 1), Math.Round(m.Y, 1), m.IsArmed))],
-            Drone is null ? null : new DroneView(Math.Round(Drone.X, 1), Math.Round(Drone.Y, 1), Math.Round(Drone.Angle, 3)),
-            [.. Jets.Select(j => new JetView(Math.Round(j.X, 1), Math.Round(j.Y, 1), Math.Round(j.Angle, 3)))],
+            ToView(Player, null) with { Shielded = Player.ShieldTime > 0 },
+            [.. Enemies.Select(e => ToView(e, e.Behavior) with { Boss = e.Type.IsBoss, Warning = e.IsWarning, Cloaked = e.IsCloaked, Stunned = e.StunTime > 0 })],
+            [.. Projectiles.Select(p => new ShotView(p.X, p.Y, p.Angle, p.OwnerTeam, p.IsMissile, p.IsFromAir))],
+            [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, p.RemainingTime))],
+            [.. Mines.Select(m => new MineView(m.X, m.Y, m.IsArmed))],
+            [.. Strikes.Select(s => new StrikeView(s.X, s.Y, StrikeRadius, Math.Min(1, s.Age / s.Delay)))],
+            Drone is null ? null : new DroneView(Drone.X, Drone.Y, Drone.Angle),
+            [.. Jets.Select(j => new JetView(j.X, j.Y, j.Angle))],
             [.. _events]);
         _events.Clear();
         return frame;
@@ -158,6 +161,7 @@ public partial class BattlefieldService
         UpdateProjectiles(dt);
         ResolveHits();
         UpdateMines(dt);
+        UpdateStrikes(dt);
         RemoveSpent();
         if (Phase != GamePhase.Playing) return;
         UpdatePowerUps(dt);
@@ -174,6 +178,7 @@ public partial class BattlefieldService
         MapId++;
         Projectiles.Clear();
         Mines.Clear();
+        Strikes.Clear();
         PowerUps.Clear();
         Jets.Clear();
     }
@@ -191,7 +196,8 @@ public partial class BattlefieldService
     private static void ApplyLevel(PlayerTank player, int level)
     {
         player.Level = level;
-        player.MaxHp = PlayerProgression.MaxHp(level) + HullBonus * player.UpgradeLevel(UpgradeType.Hull);
+        player.MaxHp = PlayerProgression.MaxHp(level)
+            + HullBonus * player.UpgradeLevel(UpgradeType.Hull) + PlatingBonus * player.UpgradeLevel(UpgradeType.Plating);
         player.Speed = PlayerProgression.Speed(level);
         player.FireInterval = PlayerProgression.FireInterval(level);
     }
@@ -225,6 +231,8 @@ public partial class BattlefieldService
     private void HealPlayer(int hp) => Player.Hp = Math.Min(Player.MaxHp, Player.Hp + hp);
 
     private void AddMissiles(int count) => Player.Missiles = Math.Min(MissileCapacity, Player.Missiles + count);
+
+    private void AddAirstrike() => Player.Airstrikes = Math.Min(MaxAirstrikes, Player.Airstrikes + 1);
 
     private void AddXp(int xp)
     {
@@ -267,6 +275,7 @@ public partial class BattlefieldService
         // Nobody is defeated by an enemy that is already gone
         Projectiles.RemoveAll(p => p.OwnerTeam == Team.Enemy);
         Mines.Clear();
+        Strikes.Clear();
 
         _choicesLeft = wasBoss ? 2 : 1;
         IntermissionTime = IntermissionDuration;
@@ -287,7 +296,7 @@ public partial class BattlefieldService
 
         bool isBoss = Waves.IsBossWave(wave);
         string hint = Waves.Hint(wave);
-        ShowBanner(isBoss ? $"Wave {wave}: boss!" : $"Wave {wave}", hint == "" ? 2 : 4, hint);
+        ShowBanner(isBoss ? $"Wave {wave}: the {Waves.BossOf(wave)}" : $"Wave {wave}", hint == "" ? 2 : 4, hint);
         AddEvent(isBoss ? GameEventType.BossStart : GameEventType.WaveStart, Player.X, Player.Y);
     }
 
@@ -295,7 +304,7 @@ public partial class BattlefieldService
     {
         var type = EnemyType.Of(behavior);
         double angle = Math.Atan2(Player.Y - y, Player.X - x);
-        int hp = behavior == EnemyBehavior.Boss ? Waves.BossHp(Wave) : (int)(Waves.EnemyHp(Wave) * type.HpFactor);
+        int hp = (int)((type.IsBoss ? Waves.BossHp(Wave) : Waves.EnemyHp(Wave)) * type.HpFactor);
         Enemies.Add(new EnemyTank
         {
             Id = _nextId++,
@@ -304,6 +313,7 @@ public partial class BattlefieldService
             Angle = angle,
             BarrelAngle = angle,
             Behavior = behavior,
+            IsVeteran = type.IsBoss && Waves.IsVeteranBoss(Wave),
             Side = _random.Next(2) == 0 ? -1 : 1,
             Speed = Math.Min(90 + 4 * (Wave - 1), 130) * type.SpeedFactor,
             Hp = hp,
@@ -317,15 +327,11 @@ public partial class BattlefieldService
 
     private void OfferUpgrades()
     {
-        var available = Upgrade.All.Where(u => Player.UpgradeLevel(u.Type) < u.MaxLevel).ToArray();
-        if (available.Length == 0)
-        {
-            FinishUpgrading();
-            return;
-        }
-
-        _random.Shuffle(available);
-        UpgradeChoices = [.. available.Take(UpgradeCards)];
+        var limited = Upgrade.All.Where(u => !u.IsEndless && Player.UpgradeLevel(u.Type) < u.MaxLevel).ToArray();
+        var endless = Upgrade.All.Where(u => u.IsEndless).ToArray();
+        _random.Shuffle(limited);
+        _random.Shuffle(endless);
+        UpgradeChoices = [.. limited.Concat(endless).Take(UpgradeCards)];
         Phase = GamePhase.Upgrading;
     }
 
@@ -343,14 +349,17 @@ public partial class BattlefieldService
     private void ApplyUpgrade(UpgradeType type)
     {
         Player.AddUpgrade(type);
-        if (type == UpgradeType.Hull)
+        ApplyLevel(Player, Player.Level); // for a bigger hull
+        switch (type)
         {
-            ApplyLevel(Player, Player.Level);
-            HealPlayer(HullBonus);
-        }
-        else if (type == UpgradeType.DroneBattery)
-        {
-            LaunchDrone();
+            case UpgradeType.Hull: HealPlayer(HullBonus); break;
+            case UpgradeType.Plating: HealPlayer(PlatingBonus); break;
+            case UpgradeType.DroneBattery: LaunchDrone(); break;
+            case UpgradeType.SupplyDrop:
+                HealPlayer(Player.MaxHp);
+                AddMissiles(MissileCapacity);
+                AddAirstrike();
+                break;
         }
     }
 
@@ -397,7 +406,7 @@ public partial class BattlefieldService
 
         _powerUpTimer -= dt;
         if (_powerUpTimer > 0) return;
-        _powerUpTimer = 7 + _random.NextDouble() * 5;
+        _powerUpTimer = (7 + _random.NextDouble() * 5) * Math.Pow(0.85, Player.UpgradeLevel(UpgradeType.Scouts));
         var (x, y) = FindFreeSpot(200, 700, 0);
         AddPowerUp(x, y);
     }
@@ -420,7 +429,7 @@ public partial class BattlefieldService
             case PowerUpType.Missiles: AddMissiles(MissilesPerPowerUp); break;
             case PowerUpType.Drone: LaunchDrone(); break;
             case PowerUpType.Airstrike:
-                Player.Airstrikes = Math.Min(MaxAirstrikes, Player.Airstrikes + 1);
+                AddAirstrike();
                 ShowBanner("Airstrike ready", 3, "Press Q, gamepad Y or the jet button");
                 break;
         }
@@ -457,12 +466,11 @@ public partial class BattlefieldService
         _bannerTimer = duration;
     }
 
-    private void AddEvent(GameEventType type, double x, double y) => _events.Add(new GameEvent(type, Math.Round(x, 1), Math.Round(y, 1)));
+    private void AddEvent(GameEventType type, double x, double y) => _events.Add(new GameEvent(type, x, y));
 
     private static bool IsNear(double x1, double y1, double x2, double y2, double distance) =>
         (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2) < distance * distance;
 
-    private static TankView ToView(Tank tank, string kind, bool shielded, bool warning) => new(
-        tank.Id, Math.Round(tank.X, 1), Math.Round(tank.Y, 1), Math.Round(tank.Angle, 3), Math.Round(tank.BarrelAngle, 3), tank.Radius,
-        tank.Hp, tank.MaxHp, kind, shielded, warning);
+    private static TankView ToView(Tank tank, EnemyBehavior? kind) => new(
+        tank.Id, tank.X, tank.Y, tank.Angle, tank.BarrelAngle, tank.Radius, tank.Hp, tank.MaxHp, kind);
 }

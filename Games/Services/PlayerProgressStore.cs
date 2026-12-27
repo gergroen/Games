@@ -5,7 +5,13 @@ using Microsoft.JSInterop;
 namespace Games.Services;
 
 /// <summary>What the browser remembers between visits.</summary>
-public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false, World World = World.Grassland);
+public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false, World World = World.Grassland)
+{
+    public GameSettings Settings { get; init; } = new();
+}
+
+/// <summary>What the player can change in the settings. The volumes are percentages.</summary>
+public sealed record GameSettings(int MusicVolume = 100, int EffectsVolume = 100, bool Vibration = true, bool ScreenShake = true);
 
 /// <summary>Keeps the player's progress in the browser's local storage.</summary>
 public class PlayerProgressStore(IJSRuntime js)
@@ -43,12 +49,18 @@ public class PlayerProgressStore(IJSRuntime js)
         try
         {
             var stored = JsonSerializer.Deserialize<PlayerProgress>(json) ?? new PlayerProgress();
+            var settings = stored.Settings ?? new GameSettings();
             return stored with
             {
                 Xp = Math.Clamp(stored.Xp, 0, 1_000_000),
                 HighScore = Math.Max(0, stored.HighScore),
                 BestWave = Math.Max(0, stored.BestWave),
-                World = Enum.IsDefined(stored.World) ? stored.World : World.Grassland
+                World = Enum.IsDefined(stored.World) ? stored.World : World.Grassland,
+                Settings = settings with
+                {
+                    MusicVolume = Math.Clamp(settings.MusicVolume, 0, 100),
+                    EffectsVolume = Math.Clamp(settings.EffectsVolume, 0, 100)
+                }
             };
         }
         catch (JsonException)

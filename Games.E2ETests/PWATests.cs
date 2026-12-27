@@ -76,8 +76,7 @@ public class PWATests : BaseE2ETest
     {
         await Page.GotoAsync(site.Url);
         await Page.EvaluateAsync("() => navigator.serviceWorker.ready");
-        await Page.ReloadAsync();
-        await Expect(StartButton).ToBeEnabledAsync(new() { Timeout = 45_000 });
+        await ReloadGame();
         Assert.IsTrue(await Page.EvaluateAsync<bool>("navigator.serviceWorker.controller !== null"));
     }
 

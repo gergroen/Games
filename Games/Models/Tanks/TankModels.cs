@@ -6,7 +6,7 @@ namespace Games.Models.Tanks;
 public enum Team { Player, Enemy }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EnemyBehavior>))]
-public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker, Kamikaze, MineLayer, Heavy, Boss }
+public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker, Kamikaze, MineLayer, Heavy, Commander, Bulldozer, Howitzer, Phantom }
 
 /// <summary>Where the battle takes place. Every world has its own look and its own effect on the battle.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<World>))]
@@ -24,7 +24,14 @@ public enum GameEventType
     PlayerFire, EnemyFire, MissileFire, DroneFire, JetFire, Airstrike, MineLaid,
     Hit, ArmorHit, WallHit, Explosion, Kill, PlayerHit,
     PowerUp, UpgradeChosen, LevelUp,
-    WaveStart, WaveCleared, BossStart, BossWarning, Reinforcement, BossKill, GameOver
+    WaveStart, WaveCleared, BossStart, BossWarning, Charge, Crash, Barrage, Cloak, Reinforcement, BossKill, GameOver
+}
+
+/// <summary>What an enemy does besides driving and aiming. The ones after Detonate are the special attacks of the bosses.</summary>
+public enum EnemyAction
+{
+    None, Fire, LayMine, Detonate,
+    MissileSalvo, ShellRing, CallReinforcements, Charge, ScatterMines, Barrage, ShellSpiral, Cloak, ShellFan
 }
 
 /// <summary>Something that happened during a frame and that the renderer or the audio reacts to.</summary>
@@ -122,9 +129,12 @@ public class PlayerTank : Tank
         get
         {
             double damage = Projectile.DefaultDamage + 3 * UpgradeLevel(UpgradeType.HeavyShells);
-            return (int)Math.Round(UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? damage * 0.7 : damage);
+            return WeaponDamage(UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? damage * 0.7 : damage);
         }
     }
+
+    /// <summary>The damage of any weapon with better ammunition.</summary>
+    public int WeaponDamage(double damage) => (int)Math.Round(damage * (1 + 0.1 * UpgradeLevel(UpgradeType.Ammunition)));
 
     /// <summary>What is left of the damage of a hit after the armor and the shield.</summary>
     public int DamageTaken(int damage) => Math.Max(1, (int)Math.Round(
@@ -156,8 +166,28 @@ public class EnemyTank : Tank
     public double AttackTimer { get; set; } = 3;
     public int AttackCount { get; set; }
 
-    /// <summary>A boss shows that a special attack is coming.</summary>
+    // --- Only for a boss ---
+
+    /// <summary>It shows that a special attack is coming.</summary>
     public bool IsWarning { get; set; }
+
+    /// <summary>It was beaten before and comes back with one more attack.</summary>
+    public bool IsVeteran { get; set; }
+
+    // Remaining time of what it is doing, in seconds
+    public double ChargeTime { get; set; }
+    public double StunTime { get; set; }
+    public double CloakTime { get; set; }
+
+    /// <summary>An attack that goes on for a while: how many volleys are left and when the next one comes.</summary>
+    public EnemyAction Burst { get; set; }
+    public int BurstsLeft { get; set; }
+    public double BurstTimer { get; set; }
+
+    /// <summary>Hard to see, and nothing can lock on to it.</summary>
+    public bool IsCloaked => CloakTime > 0;
+
+    public override double EffectiveSpeed => base.EffectiveSpeed * (IsCloaked ? 2.2 : 1);
 }
 
 public class Projectile
@@ -196,6 +226,15 @@ public class Mine
     public bool IsSpent { get; set; }
 
     public bool IsArmed => Age >= ArmTime;
+}
+
+/// <summary>A place where a shell of a barrage is about to come down. The player sees it in time.</summary>
+public class Strike
+{
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Delay { get; set; }
+    public double Age { get; set; }
 }
 
 /// <summary>The attack drone that temporarily helps the player.</summary>

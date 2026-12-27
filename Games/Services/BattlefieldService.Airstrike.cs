@@ -85,7 +85,7 @@ public partial class BattlefieldService
 
         jet.Missiles--;
         jet.MissileTimer = JetMissileInterval;
-        var missile = FireFromAir(jet, jet.Angle, JetMissileSpeed, JetMissileRange, JetMissileDamage);
+        var missile = FireFromAir(jet, jet.Angle, JetMissileSpeed, JetMissileRange, Player.WeaponDamage(JetMissileDamage));
         missile.IsMissile = true;
         missile.Target = target;
         missile.TurnSpeed = JetMissileTurnSpeed;
@@ -98,7 +98,7 @@ public partial class BattlefieldService
 
         jet.GunTimer = JetGunInterval;
         double angle = Math.Atan2(target.Y - jet.Y, target.X - jet.X) + (_random.NextDouble() - 0.5) * 0.1;
-        FireFromAir(jet, angle, JetGunSpeed, JetGunRange, JetGunDamage);
+        FireFromAir(jet, angle, JetGunSpeed, JetGunRange, Player.WeaponDamage(JetGunDamage));
         AddEvent(GameEventType.JetFire, jet.X, jet.Y);
     }
 
@@ -120,7 +120,7 @@ public partial class BattlefieldService
     }
 
     private IEnumerable<EnemyTank> InFrontOf(Jet jet, double range, double angle) => Enemies.Where(e =>
-        e.IsAlive && DistanceSquared(jet, e) < range * range
+        e.IsAlive && !e.IsCloaked && DistanceSquared(jet, e) < range * range
         && Math.Abs(EnemyAi.AngleDifference(jet.Angle, Math.Atan2(e.Y - jet.Y, e.X - jet.X))) < angle);
 
     private static double DistanceSquared(Jet jet, EnemyTank enemy) =>

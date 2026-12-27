@@ -270,6 +270,115 @@ public class TankBattleGameTests : BaseE2ETest
     }
 
     [TestMethod]
+    public async Task Menus_ShouldSaveTheBattery_ByDrawingLessOften()
+    {
+        await StartGame();
+        double playing = await FramesPerSecond();
+        await Page.Keyboard.PressAsync("KeyP");
+        await WaitForPhase("Paused");
+
+        double paused = await FramesPerSecond();
+        Assert.IsLessThan(6, paused);
+        Assert.IsGreaterThan(1, paused);
+        Assert.IsGreaterThan(4 * paused, playing);
+
+        await Page.SetViewportSizeAsync(900, 600);
+        await Page.WaitForFunctionAsync("() => document.getElementById('tankCanvas').width === 900");
+        Assert.IsGreaterThan(20, await Brightness(), "A new size is drawn at once, also in a pause");
+        await Page.Keyboard.PressAsync("KeyP");
+        await WaitForPhase("Playing");
+        Assert.IsGreaterThan(4 * paused, await FramesPerSecond());
+    }
+
+    private Task<double> FramesPerSecond() => Page.EvaluateAsync<double>("""
+        async () => {
+            const { getFrameCount } = await import(new URL('js/tanks/game.js', document.baseURI).href);
+            const start = performance.now(), count = getFrameCount();
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            return (getFrameCount() - count) / (performance.now() - start) * 1000;
+        }
+        """);
+
+    [TestMethod]
+    public async Task Screen_ShouldStayOn_WhilePlaying()
+    {
+        await Page.AddInitScriptAsync("""
+            window.locks = 0;
+            const request = () => { window.locks++; return Promise.resolve({ release: () => { window.locks--; return Promise.resolve(); } }); };
+            Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+            """);
+        await OpenGame();
+        Assert.AreEqual(0, await Page.EvaluateAsync<int>("window.locks"));
+
+        await StartButton.ClickAsync();
+        await Page.WaitForFunctionAsync("window.locks === 1");
+        await Page.Keyboard.PressAsync("KeyP");
+        await Page.WaitForFunctionAsync("window.locks === 0");
+        await Page.Keyboard.PressAsync("KeyP");
+        await Page.WaitForFunctionAsync("window.locks === 1");
+        await Page.Keyboard.PressAsync("KeyP");
+        await Page.GetByRole(AriaRole.Link, new() { Name = "About" }).ClickAsync();
+        await Page.WaitForFunctionAsync("window.locks === 0");
+    }
+
+    /// <summary>.NET writes a frame as a row of numbers and JavaScript reads it again; both must use the same order.</summary>
+    [TestMethod]
+    public async Task Frame_ShouldArriveComplete_InJavaScript()
+    {
+        await StartGame();
+        await Page.Keyboard.DownAsync("Space");
+        await WaitForFrame("frame.enemies.length === 3 && frame.shots.length > 0 && frame.powerUps.length > 0 && frame.events.length > 0");
+
+        await WaitForFrame("""
+            frame.phase === 'Playing' && frame.mapId > 1
+            && frame.player.kind === 'Player' && frame.player.radius === 18 && frame.player.maxHp === 100 && frame.player.hp > 0 && !frame.player.boss
+            && frame.enemies.every(e => ['Aggressive', 'Wanderer'].includes(e.kind) && e.hp <= e.maxHp && e.maxHp === 40 && e.radius === 18 && e.x > 0 && e.x < 2500 && !e.cloaked)
+            && frame.shots.every(s => ['Player', 'Enemy'].includes(s.team) && s.x > 0 && s.y < 2500 && !s.missile && !s.fromAir)
+            && frame.powerUps.every(p => /^(Health|Shield|FirePower|Speed|Missiles|Drone|Airstrike)$/.test(p.type) && p.remainingTime > 0 && p.remainingTime <= 30)
+            && frame.events.every(e => /^[A-Z][A-Za-z]+$/.test(e.type) && e.x > 0 && e.x < 2500)
+            && frame.drone === null && frame.jets.length === 0 && frame.mines.length === 0 && frame.strikes.length === 0
+            """);
+    }
+
+    [TestMethod]
+    public async Task EveryBossAndAttack_ShouldBeDrawn()
+    {
+        await OpenGame();
+
+        // Bosses only come in later waves, so this draws a frame that has all of them
+        string empty = await Page.EvaluateAsync<string>("""
+            async () => {
+                const { createRenderer } = await import(new URL('js/tanks/renderer.js', document.baseURI).href);
+                const canvas = document.createElement('canvas'), radar = document.createElement('canvas'), empty = [];
+                const renderer = createRenderer(canvas, radar);
+                renderer.resize(700, 700);
+                const tank = { id: 1, angle: 0, barrelAngle: 0, radius: 40, hp: 50, maxHp: 50 };
+                const player = { ...tank, x: 350, y: 340, radius: 18, kind: 'Player' };
+                const none = { phase: 'Playing', player, enemies: [], shots: [], powerUps: [], mines: [], strikes: [], drone: null, jets: [], events: [] };
+                const pixels = () => canvas.getContext('2d').getImageData(200, 100, 300, 300).data;
+                for (const world of ['Grassland', 'Night']) {
+                    renderer.setMap({ size: 2500, world, obstacles: [], ground: [] });
+                    const check = (name, frame) => {
+                        renderer.draw(none, 0);
+                        const before = pixels();
+                        renderer.draw({ ...none, ...frame }, 0);
+                        const after = pixels();
+                        if (!before.some((value, i) => Math.abs(value - after[i]) > 12)) empty.push(`${name} (${world})`);
+                    };
+                    for (const kind of ['Commander', 'Bulldozer', 'Howitzer', 'Phantom']) {
+                        check(kind, { enemies: [{ ...tank, x: 350, y: 250, kind, boss: true }] });
+                        check(`stunned ${kind}`, { enemies: [{ ...tank, x: 350, y: 250, kind, boss: true, stunned: true, warning: true }] });
+                    }
+                    check('strike', { strikes: [{ x: 350, y: 250, radius: 62, progress: 0.9 }] });
+                }
+                return empty.join(', ');
+            }
+            """);
+
+        Assert.AreEqual("", empty);
+    }
+
+    [TestMethod]
     public async Task LeavingAndReturning_ShouldKeepASingleGameLoop()
     {
         await Page.AddInitScriptAsync("""
@@ -346,14 +455,16 @@ public class TouchTests : BaseE2ETest
     [TestMethod]
     [DataRow(390, 844)]
     [DataRow(740, 360)]
-    public async Task StartPanel_ShouldFitOnAPhone(int width, int height)
+    public async Task Panels_ShouldFitOnAPhone(int width, int height)
     {
         await Page.AddInitScriptAsync("""localStorage.setItem('tanks.progress', '{"Xp":160,"HighScore":1234,"BestWave":5}')""");
         await Page.SetViewportSizeAsync(width, height);
         await OpenGame();
 
-        var panel = (await Page.Locator(".panel").BoundingBoxAsync())!;
-        Assert.IsTrue(panel.Y >= 0 && panel.Y + panel.Height <= height && panel.X >= 0 && panel.X + panel.Width <= width, $"{panel.Y} + {panel.Height}");
+        await ShouldFit(".panel");
+        await SettingsButton.TapAsync();
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Settings");
+        await ShouldFit(".panel");
     }
 
     [TestMethod]
@@ -413,19 +524,4 @@ public class TouchTests : BaseE2ETest
         Assert.IsLessThanOrEqualTo(390f, hud!.X + hud.Width);
         Assert.IsLessThanOrEqualTo(buttons!.X, status!.X + status.Width, "Score and buttons overlap");
     }
-
-    // Real touches cannot be held with two fingers in Playwright, so send the pointer events ourselves
-    private Task HoldStick(string name, double x, double y, int pointerId) => Page.EvalOnSelectorAsync($"[data-stick={name}]", """
-        (element, { x, y, pointerId }) => {
-            element.setPointerCapture = () => { };
-            const r = element.getBoundingClientRect();
-            // The first event puts a finger on the stick; after that only a move has an effect
-            for (const type of ['pointerdown', 'pointermove']) {
-                element.dispatchEvent(new PointerEvent(type, {
-                    pointerId, pointerType: 'touch', bubbles: true, cancelable: true,
-                    clientX: r.x + r.width / 2 + x * r.width / 2, clientY: r.y + r.height / 2 + y * r.height / 2
-                }));
-            }
-        }
-        """, new { x, y, pointerId });
 }

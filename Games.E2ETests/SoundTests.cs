@@ -48,14 +48,14 @@ public class SoundTests : BaseE2ETest
                     audio.update({ phase, player, events, enemies });
                     return audio.getState().music;
                 };
-                const boss = hp => ({ kind: 'Boss', hp, maxHp: 100 });
+                const boss = hp => ({ boss: true, hp, maxHp: 100 });
 
-                audio.setMuted(false);
+                audio.applySettings({ musicVolume: 100, effectsVolume: 100 }, false);
                 audio.unlock();
                 show('Playing', boss(100));
                 while (!audio.getState().isMusicReady) await new Promise(resolve => setTimeout(resolve, 100));
                 return [
-                    show('Playing', { kind: 'Scout', hp: 10, maxHp: 10 }),
+                    show('Playing', { boss: false, hp: 10, maxHp: 10 }),
                     show('Playing', boss(100)),
                     show('Playing', boss(40)),
                     show('Paused', boss(40)),
@@ -78,7 +78,7 @@ public class SoundTests : BaseE2ETest
         await Page.EvaluateAsync("""
             async () => {
                 const game = await import(new URL('js/tanks/game.js', document.baseURI).href);
-                while (game.getAudioState().sounds.length < 25) await new Promise(resolve => setTimeout(resolve, 100));
+                while (game.getAudioState().sounds.length < 29) await new Promise(resolve => setTimeout(resolve, 100));
             }
             """);
     }
@@ -97,7 +97,7 @@ public class SoundTests : BaseE2ETest
                     return audio.getState().isEngineRunning;
                 };
 
-                audio.setMuted(false);
+                audio.applySettings({ musicVolume: 100, effectsVolume: 100 }, false);
                 audio.unlock();
                 while (!audio.getState().sounds.includes('Engine')) await new Promise(resolve => setTimeout(resolve, 100));
                 return [show('Ready', 0), show('Playing', 0), show('Playing', 2), show('Paused', 2), show('Playing', 2), show('GameOver', 2)];

@@ -12,7 +12,7 @@ self.addEventListener('message', event => { if (event.data === 'SKIP_WAITING') s
 const cacheNamePrefix = 'games-offline-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [/\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.png$/, /\.svg$/, /\.ico$/, /\.dat$/, /\.mp3$/];
-const offlineAssetsExclude = [/^service-worker\.js$/, /^lib\/bootstrap\/(?!dist\/css\/bootstrap\.min\.css$)/];
+const offlineAssetsExclude = [/^service-worker\.js$/];
 
 const baseUrl = new URL('./', self.location);
 const manifestUrls = new Set(self.assetsManifest.assets.map(asset => new URL(asset.url, baseUrl).href));
