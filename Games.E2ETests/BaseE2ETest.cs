@@ -22,6 +22,7 @@ public static class TestRun
     {
         Site = await TestSite.StartAsync(TestSite.PublishedFiles);
         Playwright = await Microsoft.Playwright.Playwright.CreateAsync();
+        Assertions.SetDefaultExpectTimeout(30_000); // instead of 5 seconds, which a busy build server sometimes needs to load a page
 
         // Use the browser that is already there; otherwise the one from "playwright.ps1 install"
         const string chrome = "/usr/bin/google-chrome";
