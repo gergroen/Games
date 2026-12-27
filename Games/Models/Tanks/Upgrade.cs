@@ -1,6 +1,6 @@
 namespace Games.Models.Tanks;
 
-public enum UpgradeType { DoubleBarrel, Ricochet, HeavyShells, FastLoader, Armor, Hull, Engine, DroneBattery, MissileRack, RepairCrew, Ammunition, Plating, Scouts, SupplyDrop }
+public enum UpgradeType { DoubleBarrel, Ricochet, HeavyShells, FastLoader, Armor, Hull, Engine, DroneBattery, DroneMissiles, MissileRack, RepairCrew, Ammunition, Plating, Scouts, SupplyDrop }
 
 /// <summary>An improvement that the player can choose after a wave. It lasts until the end of the game.</summary>
 /// <param name="MaxLevel">How often it can be chosen. The endless ones only appear when the others run out.</param>
@@ -12,14 +12,15 @@ public sealed record Upgrade(UpgradeType Type, string Name, string Description, 
 
     public static IReadOnlyList<Upgrade> All { get; } =
     [
-        new(UpgradeType.DoubleBarrel, "Double barrel", "Two shells per shot, 40% more damage", 1),
-        new(UpgradeType.Ricochet, "Ricochet", "Your shells bounce off a wall once more", 2),
-        new(UpgradeType.HeavyShells, "Heavy shells", "30% more damage per shell", 3),
-        new(UpgradeType.FastLoader, "Fast loader", "Fire 15% faster", 3),
+        new(UpgradeType.DoubleBarrel, "Double barrel", "Two shells per shot, 40% more damage, also for drones", 1),
+        new(UpgradeType.Ricochet, "Ricochet", "Shells bounce off a wall once more, also those of drones", 2),
+        new(UpgradeType.HeavyShells, "Heavy shells", "30% more damage per shell, also for drones", 3),
+        new(UpgradeType.FastLoader, "Fast loader", "You and your drones fire 15% faster", 3),
         new(UpgradeType.Armor, "Thicker armor", "Take 20% less damage", 3),
         new(UpgradeType.Hull, "Stronger hull", "25 more health, repaired at once", 3),
         new(UpgradeType.Engine, "Tuned engine", "Drive 10% faster", 3),
-        new(UpgradeType.DroneBattery, "Drone battery", "A drone joins you now and always stays 10 seconds longer", 2),
+        new(UpgradeType.DroneBattery, "Drone battery", "A drone joins you now, and drones stay 10 seconds longer", 2),
+        new(UpgradeType.DroneMissiles, "Drone missiles", "A drone joins you now. Drones also fire missiles, at level 2 twice as often", 2),
         new(UpgradeType.MissileRack, "Missile rack", "Two missiles before every wave, and room for two more", 2),
         new(UpgradeType.RepairCrew, "Repair crew", "Repairs 4 health for every tank you destroy", 2),
         new(UpgradeType.Ammunition, "Better ammunition", "10% more damage with all your weapons"),

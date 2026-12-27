@@ -51,8 +51,7 @@ public sealed class FrameWriter
             Add(strike.Radius);
             Add(strike.Progress);
         });
-        DroneView[] drones = frame.Drone is null ? [] : [frame.Drone];
-        AddList(drones, drone =>
+        AddList(frame.Drones, drone =>
         {
             Add(drone.X);
             Add(drone.Y);

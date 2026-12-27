@@ -124,12 +124,18 @@ public class PlayerTank : Tank
         FireInterval * (FirePowerTime > 0 ? 0.5 : 1) * Math.Pow(0.87, UpgradeLevel(UpgradeType.FastLoader));
 
     /// <summary>The damage of one shell; with a double barrel two of them are fired at once.</summary>
-    public int ShellDamage
+    public int ShellDamage => WeaponDamage(ShellPower);
+
+    // A drone has a lighter version of the gun of the tank, so everything that improves the gun also improves the drone
+    public int DroneDamage => WeaponDamage(ShellPower / 2);
+    public double DroneFireInterval => EffectiveFireInterval / 0.875;
+
+    private double ShellPower
     {
         get
         {
             double damage = Projectile.DefaultDamage + 3 * UpgradeLevel(UpgradeType.HeavyShells);
-            return WeaponDamage(UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? damage * 0.7 : damage);
+            return UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? damage * 0.7 : damage;
         }
     }
 
@@ -237,7 +243,7 @@ public class Strike
     public double Age { get; set; }
 }
 
-/// <summary>The attack drone that temporarily helps the player.</summary>
+/// <summary>An attack drone that temporarily helps the player.</summary>
 public class Drone
 {
     public double X { get; set; }
@@ -245,6 +251,7 @@ public class Drone
     public double Angle { get; set; }
     public double OrbitAngle { get; set; }
     public double FireTimer { get; set; }
+    public double MissileTimer { get; set; }
     public double RemainingTime { get; set; }
 }
 

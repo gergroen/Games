@@ -125,7 +125,7 @@ export function createRenderer(canvas, radarCanvas) {
     frame.enemies.forEach(drawTank);
     frame.shots.filter(s => !s.fromAir).forEach(drawShot);
     scenery.drawBuildings();
-    if (frame.drone && frame.phase !== 'GameOver') drawDrone(frame.drone);
+    if (frame.phase !== 'GameOver') frame.drones.forEach(drawDrone);
     frame.jets.forEach(drawShadowOfJet);
     frame.shots.filter(s => s.fromAir).forEach(drawShot);
     frame.strikes.forEach(drawFallingShell);
@@ -199,7 +199,7 @@ export function createRenderer(canvas, radarCanvas) {
     for (const mine of frame.mines) if (isLit(mine)) shine(mine.x, mine.y, 34);
     for (const powerUp of frame.powerUps) shine(powerUp.x, powerUp.y, 48);
     scenery.forEachLight(shine);
-    if (frame.drone) shine(frame.drone.x, frame.drone.y, 60);
+    for (const drone of frame.drones) shine(drone.x, drone.y, 60);
     for (const jet of frame.jets) {
       shine(jet.x, jet.y, 130);
       headlight(jet, jet.angle, 460);
@@ -358,7 +358,7 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.fill();
   }
 
-  /** The drone flies, so it is drawn above the buildings with its shadow further away. */
+  /** A drone flies, so it is drawn above the buildings with its shadow further away. */
   function drawDrone(drone) {
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     circle(drone.x + 12, drone.y + 18, 12);
@@ -369,7 +369,7 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.restore();
   }
 
-  /** Jets fly much higher than the drone, so their shadow is far away. */
+  /** Jets fly much higher than a drone, so their shadow is far away. */
   function drawShadowOfJet(jet) {
     drawJetPart(jet, 55, 75, drawJetShadow);
   }

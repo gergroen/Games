@@ -57,7 +57,7 @@ public partial class BattlefieldService
     public List<Mine> Mines { get; } = [];
     public List<Strike> Strikes { get; } = [];
     public List<PowerUp> PowerUps { get; } = [];
-    public Drone? Drone { get; private set; }
+    public List<Drone> Drones { get; } = [];
 
     public int Wave { get; private set; }
     public int Score { get; private set; }
@@ -98,7 +98,7 @@ public partial class BattlefieldService
         Player = CreatePlayer(Player.Xp);
         Enemies.Clear();
         _events.Clear();
-        Drone = null;
+        Drones.Clear();
         UpgradeChoices = [];
         _choicesLeft = 0;
         _fireTimer = 0;
@@ -144,7 +144,7 @@ public partial class BattlefieldService
             [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, p.RemainingTime))],
             [.. Mines.Select(m => new MineView(m.X, m.Y, m.IsArmed))],
             [.. Strikes.Select(s => new StrikeView(s.X, s.Y, StrikeRadius, Math.Min(1, s.Age / s.Delay)))],
-            Drone is null ? null : new DroneView(Drone.X, Drone.Y, Drone.Angle),
+            [.. Drones.Select(d => new DroneView(d.X, d.Y, d.Angle))],
             [.. Jets.Select(j => new JetView(j.X, j.Y, j.Angle))],
             [.. _events]);
         _events.Clear();
@@ -154,7 +154,7 @@ public partial class BattlefieldService
     private void Step(double dt, PlayerInput input)
     {
         UpdatePlayer(dt, input);
-        UpdateDrone(dt);
+        UpdateDrones(dt);
         UpdateJets(dt);
         UpdateEnemies(dt);
         SeparateTanks();
@@ -354,7 +354,7 @@ public partial class BattlefieldService
         {
             case UpgradeType.Hull: HealPlayer(HullBonus); break;
             case UpgradeType.Plating: HealPlayer(PlatingBonus); break;
-            case UpgradeType.DroneBattery: LaunchDrone(); break;
+            case UpgradeType.DroneBattery or UpgradeType.DroneMissiles: LaunchDrone(); break;
             case UpgradeType.SupplyDrop:
                 HealPlayer(Player.MaxHp);
                 AddMissiles(MissileCapacity);
@@ -427,7 +427,10 @@ public partial class BattlefieldService
             case PowerUpType.FirePower: Player.FirePowerTime = 12; break;
             case PowerUpType.Speed: Player.SpeedBoostTime = 10; break;
             case PowerUpType.Missiles: AddMissiles(MissilesPerPowerUp); break;
-            case PowerUpType.Drone: LaunchDrone(); break;
+            case PowerUpType.Drone:
+                LaunchDrone();
+                if (Drones.Count > 1) ShowBanner($"{Drones.Count} drones", 2);
+                break;
             case PowerUpType.Airstrike:
                 AddAirstrike();
                 ShowBanner("Airstrike ready", 3, "Press Q, gamepad Y or the jet button");
