@@ -41,7 +41,7 @@ public class UpgradeTests
     public void Upgrades_NeverRunOut()
     {
         var game = TestGame.Start();
-        for (int wave = 1; wave < 40; wave++)
+        for (int wave = 1; wave < 42; wave++)
         {
             game.SkipToWave(wave);
             game.Enemies.Clear();
@@ -182,6 +182,7 @@ public class UpgradeTests
     [TestMethod]
     [DataRow(UpgradeType.Hull)]
     [DataRow(UpgradeType.DroneBattery)]
+    [DataRow(UpgradeType.DroneMissiles)]
     [DataRow(UpgradeType.MissileRack)]
     public void Upgrade_WorksRightAfterTheChoice(UpgradeType type)
     {
@@ -204,7 +205,11 @@ public class UpgradeTests
                 int maxHp = game.Player.MaxHp;
                 game.ChooseUpgrade(index);
                 if (type == UpgradeType.Hull) Assert.AreEqual((maxHp + 25, 35), (game.Player.MaxHp, game.Player.Hp));
-                if (type == UpgradeType.DroneBattery) Assert.AreEqual(DroneAi.Duration + 10, game.Drone!.RemainingTime);
+                if (type is UpgradeType.DroneBattery or UpgradeType.DroneMissiles)
+                {
+                    int batteries = game.Player.UpgradeLevel(UpgradeType.DroneBattery);
+                    Assert.AreEqual(PlayerProgression.DroneTime(game.Player.Level) + 10 * batteries, game.Drones[^1].RemainingTime);
+                }
                 if (type != UpgradeType.MissileRack) return;
                 game.SkipToWave(wave + 1);
                 Assert.AreEqual(2, game.Player.Missiles);

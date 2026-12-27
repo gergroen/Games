@@ -336,7 +336,7 @@ public class TankBattleGameTests : BaseE2ETest
             && frame.shots.every(s => ['Player', 'Enemy'].includes(s.team) && s.x > 0 && s.y < 2500 && !s.missile && !s.fromAir)
             && frame.powerUps.every(p => /^(Health|Shield|FirePower|Speed|Missiles|Drone|Airstrike)$/.test(p.type) && p.remainingTime > 0 && p.remainingTime <= 30)
             && frame.events.every(e => /^[A-Z][A-Za-z]+$/.test(e.type) && e.x > 0 && e.x < 2500)
-            && frame.drone === null && frame.jets.length === 0 && frame.mines.length === 0 && frame.strikes.length === 0
+            && frame.drones.length === 0 && frame.jets.length === 0 && frame.mines.length === 0 && frame.strikes.length === 0
             """);
     }
 
@@ -354,7 +354,7 @@ public class TankBattleGameTests : BaseE2ETest
                 renderer.resize(700, 700);
                 const tank = { id: 1, angle: 0, barrelAngle: 0, radius: 40, hp: 50, maxHp: 50 };
                 const player = { ...tank, x: 350, y: 340, radius: 18, kind: 'Player' };
-                const none = { phase: 'Playing', player, enemies: [], shots: [], powerUps: [], mines: [], strikes: [], drone: null, jets: [], events: [] };
+                const none = { phase: 'Playing', player, enemies: [], shots: [], powerUps: [], mines: [], strikes: [], drones: [], jets: [], events: [] };
                 const pixels = () => canvas.getContext('2d').getImageData(200, 100, 300, 300).data;
                 for (const world of ['Grassland', 'Night']) {
                     renderer.setMap({ size: 2500, world, obstacles: [], ground: [] });
@@ -370,6 +370,7 @@ public class TankBattleGameTests : BaseE2ETest
                         check(`stunned ${kind}`, { enemies: [{ ...tank, x: 350, y: 250, kind, boss: true, stunned: true, warning: true }] });
                     }
                     check('strike', { strikes: [{ x: 350, y: 250, radius: 62, progress: 0.9 }] });
+                    check('drones', { drones: [{ x: 292, y: 340, angle: 0 }, { x: 408, y: 340, angle: 1 }] });
                 }
                 return empty.join(', ');
             }

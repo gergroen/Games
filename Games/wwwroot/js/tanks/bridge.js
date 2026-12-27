@@ -29,7 +29,7 @@ export async function connect() {
     powerUps: list(() => ({ x: number(), y: number(), type: powerUps[number()], remainingTime: number() })),
     mines: list(() => ({ x: number(), y: number(), armed: flag() })),
     strikes: list(() => ({ x: number(), y: number(), radius: number(), progress: number() })),
-    drone: list(readFlyer)[0] ?? null,
+    drones: list(readFlyer),
     jets: list(readFlyer),
     events: list(() => ({ type: events[number()], x: number(), y: number() }))
   });

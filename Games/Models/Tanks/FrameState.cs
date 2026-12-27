@@ -10,7 +10,7 @@ public sealed record FrameState(
     PowerUpView[] PowerUps,
     MineView[] Mines,
     StrikeView[] Strikes,
-    DroneView? Drone,
+    DroneView[] Drones,
     JetView[] Jets,
     GameEvent[] Events);
 

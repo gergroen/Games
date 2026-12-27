@@ -32,9 +32,9 @@
                 {
                     <span class="speed">Speed @_hud.SpeedBoostTime</span>
                 }
-                @if (_hud.DroneTime > 0)
+                @if (_hud.Drones > 0)
                 {
-                    <span class="drone">Drone @_hud.DroneTime</span>
+                    <span class="drone">@(_hud.Drones == 1 ? "Drone" : $"{_hud.Drones} drones") @_hud.DroneTime</span>
                 }
                 @if (_hud.Missiles > 0)
                 {

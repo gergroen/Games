@@ -38,7 +38,10 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
 - Buildings, trees, rocks and walls stop shots, so use them as cover. Water only stops tanks: you can shoot across it.
 - Power-ups: repair, shield, rapid fire, speed, missiles, an attack drone and an airstrike.
 - **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more, up to six.
-- **The attack drone** circles around you for 15 seconds and shoots at enemies nearby.
+- **The attack drone** circles around you for 15 seconds and shoots at enemies nearby. It gets better together with your tank:
+  - With every level it fires faster, sees further and stays longer.
+  - Upgrades of your gun also work for the drone, and two upgrades are only for drones: a bigger battery and missiles.
+  - Rapid fire works for the drone, too. Pick up another drone while one is flying and you have two.
 - **The airstrike** is kept until you call it. Three jets then fly over you in formation, towards the enemy you aim at. They attack everything in front of them with missiles and guns, also behind walls. You can keep two.
 - Destroying tanks gives XP. A higher level means more health, more speed and faster fire. Your XP, best score and best wave are kept in the browser.
 - The **settings** have separate volumes for music and effects, and switches for vibration and the shaking of the screen.

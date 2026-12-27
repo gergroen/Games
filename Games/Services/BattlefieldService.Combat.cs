@@ -25,7 +25,10 @@ public partial class BattlefieldService
     private const int BlastDamage = 40;
     private const double BlastRadius = 85;
 
-    private const int DroneDamage = 5;
+    public const int MaxDrones = 2;
+    private const double DroneBarrelOffset = 4;
+    private const int DroneMissileDamage = 40;
+    private const double DroneMissileInterval = 6; // at the first level of the upgrade
 
     private const int KamikazeDamage = 25;
     private const double KamikazeBlastRadius = 75;
@@ -67,7 +70,7 @@ public partial class BattlefieldService
     /// <summary>How many missiles the player can carry.</summary>
     public int MissileCapacity => MaxMissiles + 2 * Player.UpgradeLevel(UpgradeType.MissileRack);
 
-    // --- Player and drone ---
+    // --- Player and drones ---
 
     private void FirePlayerShells()
     {
@@ -92,7 +95,12 @@ public partial class BattlefieldService
         Player.Missiles--;
         _missileTimer = MissileInterval;
 
-        var missile = Fire(Player, Team.Player, angle, Player.WeaponDamage(MissileDamage));
+        Launch(Fire(Player, Team.Player, angle, Player.WeaponDamage(MissileDamage)), target);
+    }
+
+    /// <summary>Turns a shot of the player or a drone into a missile.</summary>
+    private void Launch(Projectile missile, EnemyTank target)
+    {
         missile.Speed = MissileSpeed;
         missile.RemainingRange = MissileRange;
         missile.IsMissile = true;
@@ -121,30 +129,57 @@ public partial class BattlefieldService
         return best;
     }
 
+    /// <summary>Another drone joins, if there is room, and all of them stay for the full time again.</summary>
     private void LaunchDrone()
     {
-        Drone ??= new Drone { X = Player.X, Y = Player.Y, OrbitAngle = Player.BarrelAngle };
-        Drone.RemainingTime = DroneAi.Duration + 10 * Player.UpgradeLevel(UpgradeType.DroneBattery);
+        int count = Drones.Count;
+        if (count < MaxDrones)
+        {
+            Drones.Add(new Drone
+            {
+                X = Player.X,
+                Y = Player.Y,
+                OrbitAngle = count == 0 ? Player.BarrelAngle : DronePlace(Drones[0].OrbitAngle, count, count + 1),
+                MissileTimer = DroneMissileInterval * count / MaxDrones // one after the other
+            });
+        }
+
+        double time = PlayerProgression.DroneTime(Player.Level) + 10 * Player.UpgradeLevel(UpgradeType.DroneBattery);
+        foreach (var drone in Drones) drone.RemainingTime = time;
     }
 
-    private void UpdateDrone(double dt)
+    /// <summary>The drones spread evenly around the player, behind the first one.</summary>
+    private static double DronePlace(double first, int index, int count) => first + index * Math.PI * 2 / count;
+
+    private void UpdateDrones(double dt)
     {
-        if (Drone is null) return;
-        if (DroneAi.Update(Drone, Player, Enemies, Map, dt))
+        if (Drones.Count == 0) return;
+
+        double first = Drones[0].OrbitAngle + DroneAi.OrbitSpeed * dt;
+        int missiles = Player.UpgradeLevel(UpgradeType.DroneMissiles);
+        for (int i = 0; i < Drones.Count; i++)
         {
-            Projectiles.Add(new Projectile
-            {
-                X = Drone.X,
-                Y = Drone.Y,
-                Angle = Drone.Angle,
-                Speed = PlayerShellSpeed,
-                RemainingRange = PlayerShellRange,
-                OwnerTeam = Team.Player,
-                Damage = Player.WeaponDamage(DroneDamage)
-            });
-            AddEvent(GameEventType.DroneFire, Drone.X, Drone.Y);
+            var drone = Drones[i];
+            if (DroneAi.Update(drone, DronePlace(first, i, Drones.Count), Player, Enemies, Map, dt) is not { } target) continue;
+
+            if (drone.FireTimer <= 0) FireDroneShells(drone);
+            if (missiles == 0 || drone.MissileTimer > 0) continue;
+            drone.MissileTimer = DroneMissileInterval / missiles;
+            Launch(Fire(drone, Player.WeaponDamage(DroneMissileDamage)), target);
         }
-        if (Drone.RemainingTime <= 0) Drone = null;
+        Drones.RemoveAll(d => d.RemainingTime <= 0);
+    }
+
+    private void FireDroneShells(Drone drone)
+    {
+        drone.FireTimer = Player.DroneFireInterval;
+        double[] offsets = Player.UpgradeLevel(UpgradeType.DoubleBarrel) > 0 ? [-DroneBarrelOffset, DroneBarrelOffset] : [0];
+        foreach (double offset in offsets)
+        {
+            var shell = Fire(drone, Player.DroneDamage, offset);
+            shell.Bounces = Player.UpgradeLevel(UpgradeType.Ricochet);
+        }
+        AddEvent(GameEventType.DroneFire, drone.X, drone.Y);
     }
 
     // --- Enemies ---
@@ -317,14 +352,19 @@ public partial class BattlefieldService
 
     // --- Projectiles ---
 
-    private Projectile Fire(Tank tank, Team team, double angle, int damage, double sideOffset = 0)
+    private Projectile Fire(Tank tank, Team team, double angle, int damage, double sideOffset = 0) =>
+        Fire(tank.X, tank.Y, tank.Radius + MuzzleDistance, team, angle, damage, sideOffset);
+
+    private Projectile Fire(Drone drone, int damage, double sideOffset = 0) =>
+        Fire(drone.X, drone.Y, 0, Team.Player, drone.Angle, damage, sideOffset);
+
+    private Projectile Fire(double x, double y, double muzzle, Team team, double angle, int damage, double sideOffset)
     {
         bool byPlayer = team == Team.Player;
-        double muzzle = tank.Radius + MuzzleDistance;
         var projectile = new Projectile
         {
-            X = tank.X + Math.Cos(angle) * muzzle - Math.Sin(angle) * sideOffset,
-            Y = tank.Y + Math.Sin(angle) * muzzle + Math.Cos(angle) * sideOffset,
+            X = x + Math.Cos(angle) * muzzle - Math.Sin(angle) * sideOffset,
+            Y = y + Math.Sin(angle) * muzzle + Math.Cos(angle) * sideOffset,
             Angle = angle,
             Speed = byPlayer ? PlayerShellSpeed : EnemyShellSpeed,
             RemainingRange = byPlayer ? PlayerShellRange : EnemyShellRange,

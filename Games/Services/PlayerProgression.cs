@@ -19,4 +19,8 @@ public static class PlayerProgression
     public static int MaxHp(int level) => 100 + 10 * Math.Min(level - 1, 15);
     public static double Speed(int level) => 130 + 4 * Math.Min(level - 1, 15);
     public static double FireInterval(int level) => 0.35 - 0.01 * Math.Min(level - 1, 15);
+
+    // Drones also fire faster, because they follow the fire interval of the tank
+    public static double DroneTime(int level) => 15 + 0.5 * Math.Min(level - 1, 15);
+    public static double DroneRange(int level) => 320 + 5 * Math.Min(level - 1, 15);
 }

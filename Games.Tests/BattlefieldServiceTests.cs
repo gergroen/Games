@@ -253,7 +253,7 @@ public class BattlefieldServiceTests
             case PowerUpType.FirePower: Assert.IsLessThan(interval, player.EffectiveFireInterval); break;
             case PowerUpType.Speed: Assert.IsGreaterThan(speed, player.EffectiveSpeed); break;
             case PowerUpType.Missiles: Assert.AreEqual(BattlefieldService.StartMissiles + 3, player.Missiles); break;
-            case PowerUpType.Drone: Assert.IsNotNull(game.Drone); break;
+            case PowerUpType.Drone: Assert.HasCount(1, game.Drones); break;
             case PowerUpType.Airstrike: Assert.AreEqual(1, player.Airstrikes); break;
         }
     }
