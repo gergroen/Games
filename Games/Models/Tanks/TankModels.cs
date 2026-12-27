@@ -22,7 +22,7 @@ public enum GamePhase { Ready, Playing, Paused, Upgrading, GameOver }
 public enum GameEventType
 {
     PlayerFire, EnemyFire, MissileFire, DroneFire, JetFire, Airstrike, MineLaid,
-    Hit, ArmorHit, WallHit, Explosion, Kill, PlayerHit,
+    Hit, ArmorHit, WallHit, Blast, Explosion, Kill, PlayerHit,
     PowerUp, UpgradeChosen, LevelUp,
     WaveStart, WaveCleared, BossStart, BossWarning, Charge, Crash, Barrage, Cloak, Reinforcement, BossKill, GameOver
 }
@@ -98,6 +98,10 @@ public abstract class Tank
 public class PlayerTank : Tank
 {
     private readonly int[] _upgrades = new int[Upgrade.All.Count];
+    private (double X, double Y) _lastSeen;
+
+    public TankType Type { get; init; } = TankType.Of(TankKind.Standard);
+    public override double Radius => Type.Radius;
 
     public int Xp { get; set; }
     public int Level { get; set; } = 1;
@@ -114,21 +118,36 @@ public class PlayerTank : Tank
     public double FirePowerTime { get; set; }
     public double SpeedBoostTime { get; set; }
 
+    /// <summary>How long the enemies still do not see the tank, in seconds.</summary>
+    public double HideTime { get; set; }
+    public bool IsHidden => HideTime > 0;
+
+    /// <summary>Where the enemies think that the tank is.</summary>
+    public (double X, double Y) SeenAt => IsHidden ? _lastSeen : (X, Y);
+
+    public void Hide(double duration)
+    {
+        _lastSeen = (X, Y);
+        HideTime = duration;
+    }
+
     public int UpgradeLevel(UpgradeType type) => _upgrades[(int)type];
     public void AddUpgrade(UpgradeType type) => _upgrades[(int)type]++;
 
     public override double EffectiveSpeed =>
         base.EffectiveSpeed * (SpeedBoostTime > 0 ? 1.5 : 1) * (1 + 0.1 * UpgradeLevel(UpgradeType.Engine));
 
-    public double EffectiveFireInterval =>
+    public double EffectiveFireInterval => LoadingTime * Type.FireIntervalFactor;
+
+    private double LoadingTime =>
         FireInterval * (FirePowerTime > 0 ? 0.5 : 1) * Math.Pow(0.87, UpgradeLevel(UpgradeType.FastLoader));
 
     /// <summary>The damage of one shell; with a double barrel two of them are fired at once.</summary>
-    public int ShellDamage => WeaponDamage(ShellPower);
+    public int ShellDamage => WeaponDamage(ShellPower * Type.DamageFactor);
 
-    // A drone has a lighter version of the gun of the tank, so everything that improves the gun also improves the drone
+    // A drone has a lighter version of the gun of a standard tank, so everything that improves the gun also improves the drone
     public int DroneDamage => WeaponDamage(ShellPower / 2);
-    public double DroneFireInterval => EffectiveFireInterval / 0.875;
+    public double DroneFireInterval => LoadingTime / 0.875;
 
     private double ShellPower
     {
@@ -215,6 +234,9 @@ public class Projectile
     public bool IsMissile { get; set; }
     public Tank? Target { get; set; }
     public double TurnSpeed { get; set; } // radians per second
+
+    /// <summary>A shell of a mortar explodes: how far that reaches. Zero for the other shots.</summary>
+    public double BlastRadius { get; set; }
 
     /// <summary>Fired by a jet: it flies over obstacles, mines and other shots and hits armor from above.</summary>
     public bool IsFromAir { get; set; }

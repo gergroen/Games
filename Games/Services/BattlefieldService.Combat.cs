@@ -30,6 +30,10 @@ public partial class BattlefieldService
     private const int DroneMissileDamage = 40;
     private const double DroneMissileInterval = 6; // at the first level of the upgrade
 
+    private const double RamInterval = 0.6;
+    private const double RamSpeed = 40; // towards the enemy; pushing slowly does nothing
+    private const double HideInterval = 8;
+
     private const int KamikazeDamage = 25;
     private const double KamikazeBlastRadius = 75;
 
@@ -66,6 +70,8 @@ public partial class BattlefieldService
 
     private double _fireTimer;
     private double _missileTimer;
+    private double _ramTimer;
+    private double _hideTimer;
 
     /// <summary>How many missiles the player can carry.</summary>
     public int MissileCapacity => MaxMissiles + 2 * Player.UpgradeLevel(UpgradeType.MissileRack);
@@ -80,6 +86,7 @@ public partial class BattlefieldService
         {
             var shell = Fire(Player, Team.Player, Player.BarrelAngle, damage, offset);
             shell.Bounces = bounces;
+            shell.BlastRadius = Player.Type.BlastRadius;
         }
         AddEvent(GameEventType.PlayerFire, Projectiles[^1].X, Projectiles[^1].Y);
     }
@@ -331,9 +338,23 @@ public partial class BattlefieldService
     {
         for (int i = 0; i < Enemies.Count; i++)
         {
+            RamEnemy(Enemies[i]);
             Separate(Player, Enemies[i]);
             for (int j = i + 1; j < Enemies.Count; j++) Separate(Enemies[i], Enemies[j]);
         }
+    }
+
+    /// <summary>A tank with a blade damages an enemy that it drives into.</summary>
+    private void RamEnemy(EnemyTank enemy)
+    {
+        if (Player.Type.RamDamage == 0 || _ramTimer > 0 || !enemy.IsAlive) return;
+        double dx = enemy.X - Player.X, dy = enemy.Y - Player.Y, distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > Player.Radius + enemy.Radius + 4) return;
+        if (Player.VelocityX * dx + Player.VelocityY * dy < RamSpeed * distance) return;
+
+        _ramTimer = RamInterval;
+        AddEvent(GameEventType.ArmorHit, Player.X + dx / 2, Player.Y + dy / 2);
+        DamageEnemy(enemy, Player.WeaponDamage(Player.Type.RamDamage));
     }
 
     private void Separate(Tank a, Tank b)
@@ -399,6 +420,7 @@ public partial class BattlefieldService
 
             projectile.IsSpent = true;
             if (projectile.IsMissile) ExplodeMissile(projectile, null);
+            else if (projectile.BlastRadius > 0) ExplodeShell(projectile, null);
             else if (isStopped) AddEvent(GameEventType.WallHit, x, y);
         }
     }
@@ -410,7 +432,7 @@ public partial class BattlefieldService
             missile.Target = Enemies.Where(e => e.IsAlive)
                 .MinBy(e => Math.Pow(e.X - missile.X, 2) + Math.Pow(e.Y - missile.Y, 2));
         }
-        if (missile.Target is not { } target) return;
+        if (missile.Target is not { } target || target == Player && Player.IsHidden) return;
 
         double toTarget = Math.Atan2(target.Y - missile.Y, target.X - missile.X);
         missile.Angle = EnemyAi.RotateTowards(missile.Angle, toTarget, missile.TurnSpeed * dt);
@@ -438,12 +460,12 @@ public partial class BattlefieldService
         }
     }
 
-    /// <summary>Shots stop each other. The missiles and jets of the player are not stopped, but the missiles of a boss can be shot down.</summary>
+    /// <summary>Shots stop each other. The missiles, mortar shells and jets of the player are not stopped, but the missiles of a boss can be shot down.</summary>
     private void CollideShots(Projectile a, Projectile b)
     {
         if (a.IsSpent || b.IsSpent || a.OwnerTeam == b.OwnerTeam) return;
         var (byPlayer, byEnemy) = a.OwnerTeam == Team.Player ? (a, b) : (b, a);
-        if (byPlayer.IsMissile || byPlayer.IsFromAir || !IsNear(a.X, a.Y, b.X, b.Y, byEnemy.IsMissile ? 20 : 10)) return;
+        if (byPlayer.IsMissile || byPlayer.IsFromAir || byPlayer.BlastRadius > 0 || !IsNear(a.X, a.Y, b.X, b.Y, byEnemy.IsMissile ? 20 : 10)) return;
 
         a.IsSpent = b.IsSpent = true;
         AddEvent(byEnemy.IsMissile ? GameEventType.Explosion : GameEventType.Hit, byEnemy.X, byEnemy.Y);
@@ -473,11 +495,13 @@ public partial class BattlefieldService
             else if (IsStoppedByArmor(projectile, enemy))
             {
                 AddEvent(GameEventType.ArmorHit, projectile.X, projectile.Y);
+                if (projectile.BlastRadius > 0) ExplodeShell(projectile, null);
             }
             else
             {
                 DamageEnemy(enemy, projectile.Damage);
-                if (enemy.IsAlive) AddEvent(GameEventType.Hit, projectile.X, projectile.Y);
+                if (projectile.BlastRadius > 0) ExplodeShell(projectile, enemy);
+                else if (enemy.IsAlive) AddEvent(GameEventType.Hit, projectile.X, projectile.Y);
             }
             return;
         }
@@ -528,6 +552,13 @@ public partial class BattlefieldService
         BlastEnemies(missile.X, missile.Y, BlastRadius, hit);
     }
 
+    /// <summary>A mortar shell does half of its damage to the enemies around it, also through armor.</summary>
+    private void ExplodeShell(Projectile shell, EnemyTank? hit)
+    {
+        AddEvent(GameEventType.Blast, shell.X, shell.Y);
+        BlastEnemies(shell.X, shell.Y, shell.BlastRadius, hit, shell.Damage / 2);
+    }
+
     /// <summary>A kamikaze explodes at the player, but also when it is destroyed on the way.</summary>
     private void ExplodeKamikaze(EnemyTank kamikaze)
     {
@@ -536,13 +567,13 @@ public partial class BattlefieldService
         BlastPlayer(kamikaze.X, kamikaze.Y, KamikazeBlastRadius, KamikazeDamage);
     }
 
-    private void BlastEnemies(double x, double y, double radius, EnemyTank? except)
+    private void BlastEnemies(double x, double y, double radius, EnemyTank? except, int damage = BlastDamage)
     {
         foreach (var enemy in Enemies)
         {
             if (!enemy.IsAlive || enemy == except) continue;
             double reach = radius + enemy.Radius - Tank.DefaultRadius;
-            if (IsNear(x, y, enemy.X, enemy.Y, reach) && Map.HasLineOfSight(x, y, enemy.X, enemy.Y)) DamageEnemy(enemy, BlastDamage);
+            if (IsNear(x, y, enemy.X, enemy.Y, reach) && Map.HasLineOfSight(x, y, enemy.X, enemy.Y)) DamageEnemy(enemy, damage);
         }
     }
 
@@ -556,11 +587,24 @@ public partial class BattlefieldService
         if (!Player.IsAlive) return;
         Player.Hp = Math.Max(0, Player.Hp - Player.DamageTaken((int)Math.Round(damage * Waves.DamageFactor(Wave))));
         AddEvent(GameEventType.PlayerHit, x, y);
-        if (Player.IsAlive) return;
+        if (Player.IsAlive)
+        {
+            HidePlayer();
+            return;
+        }
 
         Phase = GamePhase.GameOver;
         (Banner, BannerHint) = ("", "");
         AddEvent(GameEventType.GameOver, Player.X, Player.Y);
+    }
+
+    /// <summary>A ghost disappears after a hit, but not again right away.</summary>
+    private void HidePlayer()
+    {
+        if (Player.Type.HideTime == 0 || _hideTimer > 0) return;
+        _hideTimer = HideInterval;
+        Player.Hide(Player.Type.HideTime);
+        AddEvent(GameEventType.Cloak, Player.X, Player.Y);
     }
 
     private void DamageEnemy(EnemyTank enemy, int damage)

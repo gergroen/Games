@@ -82,7 +82,7 @@ public sealed class FrameWriter
         Add(tank.Radius);
         Add(tank.Hp);
         Add(tank.MaxHp);
-        Add(tank.Kind is null ? 0 : 1 + (int)tank.Kind); // see FrameBridge.GetNames
+        Add(tank.Kind is { } enemy ? TankType.All.Count + (int)enemy : (int)tank.OwnKind); // see FrameBridge.GetNames
         Add(tank.Boss);
         Add(tank.Shielded);
         Add(tank.Warning);

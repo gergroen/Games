@@ -15,9 +15,11 @@ public sealed record FrameState(
     GameEvent[] Events);
 
 /// <param name="Kind">The kind of enemy; the player has none.</param>
+/// <param name="OwnKind">The kind of tank that the player drives.</param>
 public sealed record TankView(
     int Id, double X, double Y, double Angle, double BarrelAngle, double Radius, int Hp, int MaxHp, EnemyBehavior? Kind,
-    bool Boss = false, bool Shielded = false, bool Warning = false, bool Cloaked = false, bool Stunned = false);
+    bool Boss = false, bool Shielded = false, bool Warning = false, bool Cloaked = false, bool Stunned = false,
+    TankKind OwnKind = TankKind.Standard);
 
 public sealed record ShotView(double X, double Y, double Angle, Team Team, bool Missile, bool FromAir);
 

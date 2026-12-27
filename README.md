@@ -14,7 +14,7 @@
 
 Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad and then `Enter` or A.
 
-`P` or `Esc` pauses, `M` switches the sound, `F` is fullscreen and `Enter` starts. On a gamepad, Start pauses and Select is fullscreen.
+`P` or `Esc` pauses, `M` switches the sound, `F` is fullscreen, `Enter` starts and `G` opens the choice of a tank. On a gamepad, Start pauses, Select is fullscreen and Y opens the choice of a tank.
 
 ## The game
 
@@ -37,12 +37,22 @@ Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad an
   - Night: you only see what is lit, such as the houses of the villages. Your headlight follows your barrel.
 - Buildings, trees, rocks and walls stop shots, so use them as cover. Water only stops tanks: you can shoot across it.
 - Power-ups: repair, shield, rapid fire, speed, missiles, an attack drone and an airstrike.
-- **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more, up to six.
+- **Anti-tank missiles** steer towards the enemy you aim at and also damage the tanks around it. You start with one, and a power-up gives three more. You can carry six.
 - **The attack drone** circles around you for 15 seconds and shoots at enemies nearby. It gets better together with your tank:
   - With every level it fires faster, sees further and stays longer.
   - Upgrades of your gun also work for the drone, and two upgrades are only for drones: a bigger battery and missiles.
   - Rapid fire works for the drone, too. Pick up another drone while one is flying and you have two.
 - **The airstrike** is kept until you call it. Three jets then fly over you in formation, towards the enemy you aim at. They attack everything in front of them with missiles and guns, also behind walls. You can keep two.
+- There are seven **tanks**. You start with the Standard and get the others by playing; choose one before a game. If you played before, you have every tank that you already reached the level or the wave for.
+
+  | Tank | Reach | Better | Worse |
+  |---|---|---|---|
+  | **Scout** | level 5 | 25% faster and smaller | 25% less health |
+  | **Launcher** | wave 6 | two extra missiles, and one more every wave | 20% weaker gun |
+  | **Bastion** | wave 11 | 30% more health, and it damages enemies that it drives into | 20% slower |
+  | **Carrier** | level 15 | starts every wave with a drone | 40% weaker gun |
+  | **Mortar** | wave 21 | its shells explode, also against walls and through armor | fires half as often |
+  | **Ghost** | level 25 | enemies lose sight of it for a moment after a hit | 30% less health |
 - Destroying tanks gives XP. A higher level means more health, more speed and faster fire. Your XP, best score and best wave are kept in the browser.
 - The **settings** have separate volumes for music and effects, and switches for vibration and the shaking of the screen.
 - The game can be installed as an app and works without an internet connection after the first visit.
@@ -77,7 +87,7 @@ Games/
 │   ├── FrameWriter.cs            # Writes a frame as a row of numbers
 │   ├── PlayerProgression.cs      # XP and levels
 │   └── PlayerProgressStore.cs    # Saves progress and settings in local storage
-├── Models/Tanks/                 # Tanks, kinds of enemies, upgrades, shots, input and the state of a frame
+├── Models/Tanks/                 # Tanks (TankType.cs: those of the player), kinds of enemies, upgrades, shots, input and the state of a frame
 └── wwwroot/
     ├── js/tanks/                 # game.js (loop), bridge.js (reads the frames of .NET), input.js,
     │                             #   device.js (screen lock, storage, vibration), renderer.js and what it draws:

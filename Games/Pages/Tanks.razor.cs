@@ -28,6 +28,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private bool _isDisposed;
     private bool _canUseFullscreen;
     private bool _isSettingsOpen;
+    private bool _isGarageOpen;
     private bool _isNewBest;
     private long _gameOverAt;
     private long _offeredAt;
@@ -35,7 +36,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     /// <summary>What the HUD shows. The page is only rendered again when one of these values changes.</summary>
     private readonly record struct Hud(
         GamePhase Phase, int Hp, int MaxHp, int Level, int XpPercent, int Wave, int Enemies, int Score,
-        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int Drones, int DroneTime, int Missiles, int Airstrikes, string Boss, int BossPercent,
+        int ShieldTime, int FirePowerTime, int SpeedBoostTime, int HideTime, int Drones, int DroneTime, int Missiles, int Airstrikes, string Boss, int BossPercent,
         string Banner, string BannerHint, bool CanRestart, bool CanChoose);
 
     private sealed record BrowserFeatures(bool Fullscreen);
@@ -44,10 +45,16 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender)
+        {
+            // The menus show tanks, which JavaScript draws
+            if (_module is not null && _hud.Phase is GamePhase.Ready or GamePhase.GameOver) await DrawTankPictures();
+            return;
+        }
 
         _progress = await ProgressStore.LoadAsync();
-        Battlefield.LoadXp(_progress.Xp);
+        Battlefield.LoadProgress(_progress.Xp, _progress.BestWave);
+        Battlefield.SelectTank(_progress.Tank);
         Battlefield.SelectWorld(_progress.World);
         _hud = CreateHud();
 
@@ -94,7 +101,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     public void TogglePause()
     {
         if (Battlefield.Phase == GamePhase.Playing) Pause();
-        else if (_isSettingsOpen || Battlefield.Phase == GamePhase.Paused) StartOrResume();
+        else if (_isSettingsOpen || _isGarageOpen || Battlefield.Phase == GamePhase.Paused) StartOrResume();
     }
 
     [JSInvokable]
@@ -103,6 +110,10 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         if (_isSettingsOpen)
         {
             CloseSettings();
+        }
+        else if (_isGarageOpen)
+        {
+            ToggleGarage();
         }
         else if (Battlefield.Phase == GamePhase.Paused)
         {
@@ -120,6 +131,15 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     {
         _progress = _progress with { Muted = !_progress.Muted };
         ApplySettings();
+        StateHasChanged();
+    }
+
+    /// <summary>Opens or closes the choice of a tank. That is only possible between two games.</summary>
+    [JSInvokable]
+    public void ToggleGarage()
+    {
+        if (!_isGarageOpen && (_isSettingsOpen || !(Battlefield.Phase == GamePhase.Ready || CanRestart))) return;
+        _isGarageOpen = !_isGarageOpen;
         StateHasChanged();
     }
 
@@ -181,6 +201,26 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         SaveProgress();
     }
 
+    private void SelectTank(TankKind tank)
+    {
+        Battlefield.SelectTank(tank);
+        _progress = _progress with { Tank = Battlefield.StartTank.Kind };
+        SaveProgress();
+        RefreshHud(); // another tank has another health
+    }
+
+    private async Task DrawTankPictures()
+    {
+        try
+        {
+            await _module!.InvokeVoidAsync("drawTankPictures");
+        }
+        catch (JSException) when (_isDisposed)
+        {
+            // The page was left in the meantime.
+        }
+    }
+
     private async Task ToggleFullscreen()
     {
         if (_module is not null) await _module.InvokeVoidAsync("toggleFullscreen");
@@ -239,6 +279,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
             (player.Xp - levelStart) * 100 / (levelEnd - levelStart),
             Battlefield.Wave, Battlefield.Enemies.Count, Battlefield.Score,
             (int)Math.Ceiling(player.ShieldTime), (int)Math.Ceiling(player.FirePowerTime), (int)Math.Ceiling(player.SpeedBoostTime),
+            (int)Math.Ceiling(player.HideTime),
             Battlefield.Drones.Count, (int)Math.Ceiling(Battlefield.Drones.FirstOrDefault()?.RemainingTime ?? 0), player.Missiles, player.Airstrikes,
             boss?.Behavior.ToString() ?? "", boss is null ? 0 : Math.Max(1, (int)(100.0 * boss.Hp / boss.MaxHp)),
             Battlefield.Banner, Battlefield.BannerHint, CanRestart, CanChoose);

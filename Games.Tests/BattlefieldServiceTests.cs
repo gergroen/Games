@@ -124,7 +124,7 @@ public class BattlefieldServiceTests
     public void Start_GivesFullHealth_AtEveryLevel(int xp)
     {
         var game = new BattlefieldService(new Random(1));
-        game.LoadXp(xp);
+        game.LoadProgress(xp);
 
         game.Start();
         game.Player.Hp = 10;

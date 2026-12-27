@@ -43,6 +43,9 @@ public class ProgressTests
         Assert.AreEqual(new PlayerProgress(120, 900, 4, true), PlayerProgressStore.Parse("""{"Xp":120,"HighScore":900,"BestWave":4,"Muted":true}"""));
         Assert.AreEqual(World.Night, PlayerProgressStore.Parse("""{"World":"Night"}""").World);
         Assert.AreEqual(World.Grassland, PlayerProgressStore.Parse("""{"Xp":120,"World":99}""").World);
+        Assert.AreEqual(TankKind.Mortar, PlayerProgressStore.Parse("""{"Tank":"Mortar"}""").Tank);
+        Assert.AreEqual(TankKind.Standard, PlayerProgressStore.Parse("""{"Xp":120}""").Tank); // from before there were more tanks
+        Assert.AreEqual(TankKind.Standard, PlayerProgressStore.Parse("""{"Xp":120,"Tank":99}""").Tank);
         Assert.AreEqual(0, PlayerProgressStore.Parse("""{"Xp":-5}""").Xp);
         Assert.AreEqual(1_000_000, PlayerProgressStore.Parse("""{"Xp":2147483647}""").Xp);
     }
