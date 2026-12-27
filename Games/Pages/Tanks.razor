@@ -32,6 +32,10 @@
                 {
                     <span class="speed">Speed @_hud.SpeedBoostTime</span>
                 }
+                @if (_hud.HideTime > 0)
+                {
+                    <span class="hidden-tank">Hidden @_hud.HideTime</span>
+                }
                 @if (_hud.Drones > 0)
                 {
                     <span class="drone">@(_hud.Drones == 1 ? "Drone" : $"{_hud.Drones} drones") @_hud.DroneTime</span>
@@ -107,7 +111,7 @@
     @if (_hud.Phase != GamePhase.Playing)
     {
         <div class="overlay">
-            <div class="panel @(_hud.Phase == GamePhase.Upgrading ? "wide" : "")">
+            <div class="panel @(_hud.Phase == GamePhase.Upgrading || _isGarageOpen ? "wide" : "")">
                 @switch (_hud.Phase)
                 {
                     case var _ when _isSettingsOpen:
@@ -130,6 +134,26 @@
                         <button type="button" class="primary" @onclick="CloseSettings">Done</button>
                         break;
 
+                    case var _ when _isGarageOpen:
+                        <h1>Your tanks</h1>
+                        <div class="garage" role="group" aria-label="Tank">
+                            @foreach (var tank in TankType.All)
+                            {
+                                bool isUnlocked = Battlefield.IsUnlocked(tank);
+                                <button type="button" class="tank" disabled="@(!isUnlocked)" aria-pressed="@(Battlefield.StartTank == tank ? "true" : "false")" @onclick="() => SelectTank(tank.Kind)">
+                                    @TankPicture(tank)
+                                    <b>@tank.Name</b>
+                                    <span>@tank.Description</span>
+                                    @if (!isUnlocked)
+                                    {
+                                        <small>@tank.Goal</small>
+                                    }
+                                </button>
+                            }
+                        </div>
+                        <button type="button" class="primary" @onclick="ToggleGarage">Done</button>
+                        break;
+
                     case GamePhase.Ready:
                         <h1>Tank Battle</h1>
                         <p>Survive wave after wave of enemy tanks.</p>
@@ -149,7 +173,10 @@
                             <p class="best">Best score @_progress.HighScore · best wave @_progress.BestWave</p>
                         }
                         @WorldPicker
-                        <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
+                        <div class="start">
+                            @GarageButton
+                            <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
+                        </div>
                         @MenuLinks
                         break;
 
@@ -198,8 +225,15 @@
                             }
                         </p>
                         <p class="owned">@OwnedUpgrades</p>
+                        @if (Battlefield.NewTanks.Count > 0)
+                        {
+                            <p class="best"><strong>New tank: @string.Join(" and ", Battlefield.NewTanks.Select(t => t.Name))</strong></p>
+                        }
                         @WorldPicker
-                        <button type="button" class="primary" disabled="@(!_hud.CanRestart)" @onclick="StartOrResume">Play again</button>
+                        <div class="start">
+                            @GarageButton
+                            <button type="button" class="primary" disabled="@(!_hud.CanRestart)" @onclick="StartOrResume">Play again</button>
+                        </div>
                         break;
                 }
             </div>
@@ -209,6 +243,16 @@
 
 @code {
     private static int Number(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out int number) ? number : 0;
+
+    private RenderFragment GarageButton =>
+        @<button type="button" class="garage-button" title="Tanks (G)" aria-label="Choose a tank, now @Battlefield.StartTank.Name"
+                 disabled="@(_module is null || _hud.Phase == GamePhase.GameOver && !_hud.CanRestart)" @onclick="ToggleGarage">
+            @TankPicture(Battlefield.StartTank)
+            @Battlefield.StartTank.Name
+        </button>;
+
+    private static RenderFragment TankPicture(TankType tank) =>
+        @<canvas width="112" height="112" data-tank="@tank.Kind" aria-hidden="true"></canvas>;
 
     private RenderFragment MenuLinks =>
         @<div class="links">

@@ -106,7 +106,7 @@ public class DroneTests
     public void Drone_GetsBetterWithTheLevelOfThePlayer()
     {
         var game = new BattlefieldService(new Random(1));
-        game.LoadXp(PlayerProgression.XpForLevel(11));
+        game.LoadProgress(PlayerProgression.XpForLevel(11));
         game.Start(new ObstacleMap(BattlefieldService.WorldSize, []));
         var enemy = AddTarget(game, 420, 0); // too far away for a drone at level 1
         enemy.Hp = enemy.MaxHp = 10_000;

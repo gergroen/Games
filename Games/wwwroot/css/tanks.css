@@ -100,6 +100,7 @@
 .tank-game .hud-effects .shield { background: #2f6fa8; }
 .tank-game .hud-effects .fire-power { background: #a8480c; }
 .tank-game .hud-effects .speed { background: #e8c531; color: #222; }
+.tank-game .hud-effects .hidden-tank { background: #35684a; }
 .tank-game .hud-effects .drone { background: #1f7a70; }
 .tank-game .hud-effects .missiles { background: #6f48b5; }
 .tank-game .hud-effects .airstrikes { background: #46627f; }
@@ -340,6 +341,41 @@
 .tank-game .world.night { --ground: #0b1022; }
 .tank-game .world[aria-pressed="true"] { border-color: #ffe14d; }
 
+/* Choice of a tank */
+.tank-game .start { display: grid; grid-template-columns: auto 1fr; gap: .6rem; }
+.tank-game .panel .garage-button { display: flex; align-items: center; gap: .4rem; padding: .2rem .9rem .2rem .4rem; }
+.tank-game .garage-button canvas { width: 2.6rem; height: 2.6rem; }
+
+.tank-game .garage {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: .6rem;
+}
+
+.tank-game .panel .tank {
+    display: grid;
+    grid-template: auto auto 1fr / 3.5rem 1fr;
+    justify-items: start;
+    column-gap: .6rem;
+    padding: .5rem .6rem;
+    border-width: 2px;
+    background: rgba(255, 255, 255, .07);
+    font-weight: 400;
+    text-align: left;
+}
+
+.tank-game .tank canvas { grid-row: 1 / 4; align-self: center; width: 3.5rem; height: 3.5rem; }
+.tank-game .tank span { font-size: .82rem; line-height: 1.25; }
+.tank-game .tank small { color: #ffe14d; font-weight: 600; }
+.tank-game .panel .tank[aria-pressed="true"] { border-color: #ffe14d; }
+.tank-game .panel .tank:hover:enabled,
+.tank-game .panel .tank:focus { background: rgba(255, 255, 255, .16); }
+
+/* Only the outline of a tank that the player does not have yet */
+.tank-game .panel .tank:disabled { opacity: 1; background: none; border-style: dashed; }
+.tank-game .tank:disabled canvas { filter: brightness(0) invert(.45); }
+.tank-game .tank:disabled :is(b, span) { opacity: .7; }
+
 /* Choice of an upgrade */
 .tank-game .panel.wide { width: min(100%, 42rem); }
 .tank-game .panel .owned { font-size: .85rem; color: #b9d6f2; }
@@ -418,6 +454,9 @@
     .tank-game .panel h1 { font-size: 1.5rem; }
     .tank-game .panel .upgrade { padding: .6rem; }
     .tank-game .panel button { padding: .5rem 1rem; }
+    .tank-game .panel .garage-button { padding-block: 0; }
+    .tank-game .garage-button canvas { width: 2.2rem; height: 2.2rem; }
+    .tank-game .panel .tank { padding: .3rem .5rem; }
     .tank-game .panel .world { padding: 1.3rem .1rem .2rem; background-size: 100% 200%; background-position: 0 -.4rem; }
     .tank-game .controls { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
     .tank-game .controls li:last-child { grid-column: 1 / -1; }

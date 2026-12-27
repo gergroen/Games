@@ -27,10 +27,11 @@ public static class EnemyAi
     /// <summary>Updates the enemy and returns what it does.</summary>
     public static EnemyAction Update(EnemyTank enemy, PlayerTank player, ObstacleMap map, Random random, double dt)
     {
-        double dx = player.X - enemy.X, dy = player.Y - enemy.Y;
+        var (playerX, playerY) = player.SeenAt;
+        double dx = playerX - enemy.X, dy = playerY - enemy.Y;
         double distance = Math.Sqrt(dx * dx + dy * dy);
         double toPlayer = Math.Atan2(dy, dx);
-        bool seesPlayer = map.HasLineOfSight(enemy.X, enemy.Y, player.X, player.Y);
+        bool seesPlayer = !player.IsHidden && map.HasLineOfSight(enemy.X, enemy.Y, playerX, playerY);
 
         enemy.WanderTimer -= dt;
         if (enemy.WanderTimer <= 0)
@@ -41,7 +42,9 @@ public static class EnemyAi
 
         if (!enemy.Type.IsBoss || !BossAi.TryMove(enemy, toPlayer, map, dt))
         {
-            var (moveX, moveY) = seesPlayer ? ChooseMove(enemy, distance, toPlayer) : Direction(toPlayer);
+            // Without a view it goes to where the player is, or was before hiding, and waits there
+            bool hasArrived = player.IsHidden && distance < LookAhead;
+            var (moveX, moveY) = seesPlayer ? ChooseMove(enemy, distance, toPlayer) : hasArrived ? (0, 0) : Direction(toPlayer);
             Drive(enemy, moveX, moveY, map, dt);
         }
 

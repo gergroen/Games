@@ -8,6 +8,7 @@ namespace Games.Services;
 public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave = 0, bool Muted = false, World World = World.Grassland)
 {
     public GameSettings Settings { get; init; } = new();
+    public TankKind Tank { get; init; }
 }
 
 /// <summary>What the player can change in the settings. The volumes are percentages.</summary>
@@ -56,6 +57,7 @@ public class PlayerProgressStore(IJSRuntime js)
                 HighScore = Math.Max(0, stored.HighScore),
                 BestWave = Math.Max(0, stored.BestWave),
                 World = Enum.IsDefined(stored.World) ? stored.World : World.Grassland,
+                Tank = Enum.IsDefined(stored.Tank) ? stored.Tank : TankKind.Standard,
                 Settings = settings with
                 {
                     MusicVolume = Math.Clamp(settings.MusicVolume, 0, 100),

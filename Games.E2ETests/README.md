@@ -16,6 +16,7 @@ Publish again after changing the game, or use `./run-e2e-tests.sh`, which does b
 |---|---|
 | `SmokeTests.cs` | Published files and deep links, without a browser |
 | `TankBattleGameTests.cs` | Controls, pause, defeat, saved progress, window size, touch screen |
+| `GarageTests.cs` | Choosing a tank, and the tanks that are still locked |
 | `SettingsTests.cs` | Volumes, vibration and the settings that are remembered |
 | `SoundTests.cs` | Every recording, and the music of a boss fight |
 | `SplashScreenTests.cs` | The loading screen |

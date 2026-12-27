@@ -243,6 +243,11 @@ public class TankBattleGameTests : BaseE2ETest
         await Expect(Page.Locator("#hudHp")).ToHaveTextAsync("HP 0 / 100");
         Assert.Contains("\"BestWave\":1", await Page.EvaluateAsync<string>("localStorage.getItem('tanks.progress')"));
 
+        await Page.Locator(".garage-button").ClickAsync();
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Your tanks");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Done" }).ClickAsync();
+        await Expect(Page.Locator(".panel h1")).ToHaveTextAsync("Defeated");
+
         await StartButton.ClickAsync();
         await WaitForPhase("Playing");
         await Expect(Page.Locator("#hudHp")).ToHaveTextAsync("HP 100 / 100");
@@ -331,7 +336,7 @@ public class TankBattleGameTests : BaseE2ETest
 
         await WaitForFrame("""
             frame.phase === 'Playing' && frame.mapId > 1
-            && frame.player.kind === 'Player' && frame.player.radius === 18 && frame.player.maxHp === 100 && frame.player.hp > 0 && !frame.player.boss
+            && frame.player.kind === 'Standard' && frame.player.radius === 18 && frame.player.maxHp === 100 && frame.player.hp > 0 && !frame.player.boss
             && frame.enemies.every(e => ['Aggressive', 'Wanderer'].includes(e.kind) && e.hp <= e.maxHp && e.maxHp === 40 && e.radius === 18 && e.x > 0 && e.x < 2500 && !e.cloaked)
             && frame.shots.every(s => ['Player', 'Enemy'].includes(s.team) && s.x > 0 && s.y < 2500 && !s.missile && !s.fromAir)
             && frame.powerUps.every(p => /^(Health|Shield|FirePower|Speed|Missiles|Drone|Airstrike)$/.test(p.type) && p.remainingTime > 0 && p.remainingTime <= 30)
@@ -353,7 +358,7 @@ public class TankBattleGameTests : BaseE2ETest
                 const renderer = createRenderer(canvas, radar);
                 renderer.resize(700, 700);
                 const tank = { id: 1, angle: 0, barrelAngle: 0, radius: 40, hp: 50, maxHp: 50 };
-                const player = { ...tank, x: 350, y: 340, radius: 18, kind: 'Player' };
+                const player = { ...tank, x: 350, y: 340, radius: 18, kind: 'Standard' };
                 const none = { phase: 'Playing', player, enemies: [], shots: [], powerUps: [], mines: [], strikes: [], drones: [], jets: [], events: [] };
                 const pixels = () => canvas.getContext('2d').getImageData(200, 100, 300, 300).data;
                 for (const world of ['Grassland', 'Night']) {

@@ -7,7 +7,7 @@ namespace Games.Tests;
 [TestClass]
 public class FrameWriterTests
 {
-    private static readonly TankView Player = new(1, 2.5, 3.5, 4.5, 5.5, 18, 90, 100, null, Shielded: true);
+    private static readonly TankView Player = new(1, 2.5, 3.5, 4.5, 5.5, 18, 90, 100, null, Shielded: true, OwnKind: TankKind.Bastion);
 
     [TestMethod]
     public void Frame_IsWrittenInAFixedOrder()
@@ -23,8 +23,8 @@ public class FrameWriterTests
         CollectionAssert.AreEqual(new double[]
         {
             2, 7,
-            1, 2.5, 3.5, 4.5, 5.5, 18, 90, 100, 0, 0, 1, 0, 0, 0,
-            1, 2, 10, 11, 12, 13, 43, 5, 6, 11, 1, 0, 1, 0, 1,
+            1, 2.5, 3.5, 4.5, 5.5, 18, 90, 100, 3, 0, 1, 0, 0, 0,
+            1, 2, 10, 11, 12, 13, 43, 5, 6, 17, 1, 0, 1, 0, 1,
             1, 20, 21, 22, 1, 1, 0,
             1, 30, 31, 5, 32,
             1, 40, 41, 1,

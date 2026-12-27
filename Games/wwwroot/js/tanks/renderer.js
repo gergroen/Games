@@ -47,6 +47,7 @@ export function createRenderer(canvas, radarCanvas) {
   let particles = [];
   const lastTrack = new Map(); // tank id -> position of its last track mark
   let playerPosition = { x: 0, y: 0 };
+  let currentPlayer = null;
 
   const isVisible = (x, y, margin) =>
     x > view.x - margin && x < view.x + view.width + margin &&
@@ -106,6 +107,7 @@ export function createRenderer(canvas, radarCanvas) {
       if (lastTrack.size > 200) lastTrack.clear();
     }
 
+    currentPlayer = frame.player;
     view.x = cameraOffset(frame.player.x, view.width);
     view.y = cameraOffset(frame.player.y, view.height);
     playerPosition = { x: (frame.player.x - view.x) * view.zoom, y: (frame.player.y - view.y) * view.zoom };
@@ -242,7 +244,8 @@ export function createRenderer(canvas, radarCanvas) {
     ctx.save();
     ctx.translate(tank.x, tank.y);
     ctx.scale(tank.radius / NORMAL_RADIUS, tank.radius / NORMAL_RADIUS);
-    if (tank.cloaked) ctx.globalAlpha = 0.07 + 0.05 * Math.sin(time * 7); // a shimmer, for who looks closely
+    // An invisible enemy is only a shimmer, for who looks closely; your own tank stays easy to see
+    if (tank.cloaked) ctx.globalAlpha = tank === currentPlayer ? 0.4 : 0.07 + 0.05 * Math.sin(time * 7);
     drawTankShape(ctx, tank, time);
 
     if (tank.stunned) {
@@ -430,6 +433,10 @@ export function createRenderer(canvas, radarCanvas) {
         addParticle({ ...event, life: 0.35, size: 20, grow: 190, color: '255,200,90', alpha: 0.7 });
         explode(event, 22, 260, '255,170,60', 0.6);
         shakeScreen(6);
+        break;
+      case 'Blast':
+        addParticle({ ...event, life: 0.25, size: 14, grow: 170, color: '255,200,90', alpha: 0.55 });
+        explode(event, 12, 190, '255,170,60', 0.45);
         break;
       case 'BossKill':
         addParticle({ ...event, life: 0.9, size: 30, grow: 330, color: '255,190,80', alpha: 0.7 });

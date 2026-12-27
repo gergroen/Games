@@ -25,6 +25,7 @@ export const SOUNDS = {
   PlayerHit: { length: 1.1, level: 0.24, variants: 3, gap: 0.08 },
 
   // Explosions
+  Blast: { length: 2.2, level: 0.15, variants: 3, gap: 0.06 }, // a small one, with the same recording as Explosion
   Explosion: { length: 2.2, level: 0.41, variants: 3, gap: 0.06 },
   Kill: { length: 2.4, level: 0.33, variants: 3, gap: 0.06 },
   BossKill: { length: 5, level: 0.62, variants: 1 },

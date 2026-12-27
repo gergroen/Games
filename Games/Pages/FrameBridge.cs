@@ -32,7 +32,7 @@ public static partial class FrameBridge
     internal static string[] GetNames(string list) => list switch
     {
         "phases" => Enum.GetNames<GamePhase>(),
-        "kinds" => ["Player", .. Enum.GetNames<EnemyBehavior>()],
+        "kinds" => [.. Enum.GetNames<TankKind>(), .. Enum.GetNames<EnemyBehavior>()],
         "teams" => Enum.GetNames<Team>(),
         "powerUps" => Enum.GetNames<PowerUpType>(),
         "events" => Enum.GetNames<GameEventType>(),

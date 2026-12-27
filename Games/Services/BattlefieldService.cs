@@ -34,8 +34,10 @@ public partial class BattlefieldService
 
     private readonly Random _random;
     private readonly List<GameEvent> _events = [];
+    private readonly HashSet<TankType> _unlocked = [];
     private double _powerUpTimer;
     private double _bannerTimer;
+    private int _announcedTanks, _tanksInBanner; // how many of the new tanks
     private int _choicesLeft;
     private int _nextId = 1;
 
@@ -45,7 +47,7 @@ public partial class BattlefieldService
     {
         _random = random;
         Map = MapGenerator.Generate(random, WorldSize);
-        Player = CreatePlayer(0);
+        Player = CreatePlayer(0, StartTank);
     }
 
     public ObstacleMap Map { get; private set; }
@@ -65,6 +67,15 @@ public partial class BattlefieldService
     /// <summary>The world in which a new game starts.</summary>
     public World StartWorld { get; private set; }
 
+    /// <summary>The tank for the next game.</summary>
+    public TankType StartTank { get; private set; } = TankType.Of(TankKind.Standard);
+
+    /// <summary>The highest wave that the player ever reached.</summary>
+    public int BestWave { get; private set; }
+
+    /// <summary>The tanks that the player got during this game.</summary>
+    public List<TankType> NewTanks { get; } = [];
+
     /// <summary>The upgrades that the player can choose from while the phase is Upgrading.</summary>
     public IReadOnlyList<Upgrade> UpgradeChoices { get; private set; } = [];
     public int UpgradesLeft => _choicesLeft;
@@ -76,10 +87,23 @@ public partial class BattlefieldService
     public string Banner { get; private set; } = "";
     public string BannerHint { get; private set; } = "";
 
-    /// <summary>Restores XP from an earlier visit. Only has an effect before the game starts.</summary>
-    public void LoadXp(int xp)
+    /// <summary>Restores what the player reached in earlier visits. Only has an effect before the game starts.</summary>
+    public void LoadProgress(int xp, int bestWave = 0)
     {
-        if (Phase == GamePhase.Ready) Player = CreatePlayer(xp);
+        if (Phase != GamePhase.Ready) return;
+        BestWave = bestWave;
+        Player = CreatePlayer(xp, StartTank);
+    }
+
+    public bool IsUnlocked(TankType tank) => tank.IsUnlocked(Player.Level, BestWave);
+
+    /// <summary>Chooses the tank for the next game, if the player already has it.</summary>
+    public void SelectTank(TankKind kind)
+    {
+        var tank = TankType.Of(kind);
+        if (!IsUnlocked(tank)) return;
+        StartTank = tank;
+        if (Phase == GamePhase.Ready) Player = CreatePlayer(Player.Xp, tank);
     }
 
     /// <summary>Chooses the world for the next game. Before the first game it is shown right away.</summary>
@@ -95,7 +119,9 @@ public partial class BattlefieldService
     internal void Start(ObstacleMap map)
     {
         SetMap(map);
-        Player = CreatePlayer(Player.Xp);
+        Player = CreatePlayer(Player.Xp, StartTank);
+        NewTanks.Clear();
+        _unlocked.UnionWith(TankType.All.Where(IsUnlocked));
         Enemies.Clear();
         _events.Clear();
         Drones.Clear();
@@ -103,10 +129,13 @@ public partial class BattlefieldService
         _choicesLeft = 0;
         _fireTimer = 0;
         _missileTimer = 0;
+        _ramTimer = 0;
+        _hideTimer = 0;
         _powerUpTimer = 6;
         Wave = 0;
         Score = 0;
         IntermissionTime = IntermissionDuration;
+        _announcedTanks = 0;
         ShowBanner("Get ready!", 1.5, WorldHint(map.World));
         Phase = GamePhase.Playing;
     }
@@ -138,7 +167,7 @@ public partial class BattlefieldService
         var frame = new FrameState(
             Phase,
             MapId,
-            ToView(Player, null) with { Shielded = Player.ShieldTime > 0 },
+            ToView(Player, null) with { Shielded = Player.ShieldTime > 0, Cloaked = Player.IsHidden, OwnKind = Player.Type.Kind },
             [.. Enemies.Select(e => ToView(e, e.Behavior) with { Boss = e.Type.IsBoss, Warning = e.IsWarning, Cloaked = e.IsCloaked, Stunned = e.StunTime > 0 })],
             [.. Projectiles.Select(p => new ShotView(p.X, p.Y, p.Angle, p.OwnerTeam, p.IsMissile, p.IsFromAir))],
             [.. PowerUps.Select(p => new PowerUpView(p.X, p.Y, p.Type, p.RemainingTime))],
@@ -168,7 +197,12 @@ public partial class BattlefieldService
         UpdateWave(dt);
 
         _bannerTimer -= dt;
-        if (_bannerTimer <= 0) (Banner, BannerHint) = ("", "");
+        if (_bannerTimer > 0) return;
+        (Banner, BannerHint) = ("", "");
+        _announcedTanks = _tanksInBanner;
+        if (_announcedTanks == NewTanks.Count) return;
+        ShowBanner($"New tank: {string.Join(" and ", NewTanks.Skip(_announcedTanks).Select(t => t.Name))}", 4, "Choose it before your next game");
+        _tanksInBanner = NewTanks.Count;
     }
 
     /// <summary>Goes to another battlefield; everything that lies or flies around stays behind.</summary>
@@ -185,9 +219,18 @@ public partial class BattlefieldService
 
     // --- Player ---
 
-    private static PlayerTank CreatePlayer(int xp)
+    private static PlayerTank CreatePlayer(int xp, TankType type)
     {
-        var player = new PlayerTank { X = WorldSize / 2, Y = WorldSize / 2, Angle = -Math.PI / 2, BarrelAngle = -Math.PI / 2, Xp = xp, Missiles = StartMissiles };
+        var player = new PlayerTank
+        {
+            Type = type,
+            X = WorldSize / 2,
+            Y = WorldSize / 2,
+            Angle = -Math.PI / 2,
+            BarrelAngle = -Math.PI / 2,
+            Xp = xp,
+            Missiles = StartMissiles + type.ExtraMissiles
+        };
         ApplyLevel(player, PlayerProgression.LevelForXp(xp));
         player.Hp = player.MaxHp;
         return player;
@@ -196,9 +239,9 @@ public partial class BattlefieldService
     private static void ApplyLevel(PlayerTank player, int level)
     {
         player.Level = level;
-        player.MaxHp = PlayerProgression.MaxHp(level)
+        player.MaxHp = (int)Math.Round(PlayerProgression.MaxHp(level) * player.Type.HpFactor)
             + HullBonus * player.UpgradeLevel(UpgradeType.Hull) + PlatingBonus * player.UpgradeLevel(UpgradeType.Plating);
-        player.Speed = PlayerProgression.Speed(level);
+        player.Speed = PlayerProgression.Speed(level) * player.Type.SpeedFactor;
         player.FireInterval = PlayerProgression.FireInterval(level);
     }
 
@@ -207,6 +250,9 @@ public partial class BattlefieldService
         Player.ShieldTime = Math.Max(0, Player.ShieldTime - dt);
         Player.FirePowerTime = Math.Max(0, Player.FirePowerTime - dt);
         Player.SpeedBoostTime = Math.Max(0, Player.SpeedBoostTime - dt);
+        Player.HideTime = Math.Max(0, Player.HideTime - dt);
+        _hideTimer -= dt;
+        _ramTimer -= dt;
 
         // Never faster than full speed, also not diagonally
         double magnitude = Math.Sqrt(input.MoveX * input.MoveX + input.MoveY * input.MoveY);
@@ -244,7 +290,11 @@ public partial class BattlefieldService
         HealPlayer(20);
         ShowBanner($"Level {level}!", 2);
         AddEvent(GameEventType.LevelUp, Player.X, Player.Y);
+        UnlockTanks();
     }
+
+    /// <summary>Call this when the level or the best wave has changed. The message comes when the current one is gone.</summary>
+    private void UnlockTanks() => NewTanks.AddRange(TankType.All.Where(t => IsUnlocked(t) && _unlocked.Add(t)));
 
     // --- Waves ---
 
@@ -286,7 +336,9 @@ public partial class BattlefieldService
     private void StartWave(int wave)
     {
         Wave = wave;
-        AddMissiles(2 * Player.UpgradeLevel(UpgradeType.MissileRack));
+        BestWave = Math.Max(BestWave, wave);
+        AddMissiles(2 * Player.UpgradeLevel(UpgradeType.MissileRack) + Player.Type.MissilesPerWave);
+        if (Player.Type.BringsDrone && Drones.Count == 0) LaunchDrone();
 
         foreach (var behavior in Waves.Compose(wave, _random))
         {
@@ -298,6 +350,7 @@ public partial class BattlefieldService
         string hint = Waves.Hint(wave);
         ShowBanner(isBoss ? $"Wave {wave}: the {Waves.BossOf(wave)}" : $"Wave {wave}", hint == "" ? 2 : 4, hint);
         AddEvent(isBoss ? GameEventType.BossStart : GameEventType.WaveStart, Player.X, Player.Y);
+        UnlockTanks();
     }
 
     private void AddEnemy(EnemyBehavior behavior, double x, double y)
@@ -467,6 +520,7 @@ public partial class BattlefieldService
         Banner = text;
         BannerHint = hint;
         _bannerTimer = duration;
+        _tanksInBanner = _announcedTanks; // a message about a new tank that was still there comes back later
     }
 
     private void AddEvent(GameEventType type, double x, double y) => _events.Add(new GameEvent(type, x, y));

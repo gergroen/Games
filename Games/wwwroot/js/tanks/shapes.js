@@ -1,7 +1,15 @@
 // The shapes of tanks, missiles, mines, the drone and the jets. They are drawn around the origin and point to the right.
 
+// Every tank of the player is green, so it is always clear which one is yours
+const OWN_COLORS = { hull: '#4f9d3a', turret: '#6cc04f' };
 const TANK_COLORS = {
-  Player: { hull: '#4f9d3a', turret: '#6cc04f' },
+  Standard: OWN_COLORS,
+  Scout: OWN_COLORS,
+  Launcher: OWN_COLORS,
+  Bastion: OWN_COLORS,
+  Carrier: OWN_COLORS,
+  Mortar: OWN_COLORS,
+  Ghost: { hull: '#2c5f3c', turret: '#4a9560' },
   Aggressive: { hull: '#b5382f', turret: '#dd5a4c' },
   Shy: { hull: '#a8862a', turret: '#d0ab42' },
   Circler: { hull: '#7a45a8', turret: '#9d68cc' },
@@ -23,13 +31,7 @@ export function drawTankShape(ctx, tank, time) {
   ctx.save();
   ctx.rotate(tank.angle);
   drawHull(ctx, tank, colors);
-  if (tank.kind === 'Kamikaze') drawExplosives(ctx, time);
-  else if (tank.kind === 'MineLayer') drawMineRack(ctx);
-  else if (tank.kind === 'Heavy') drawArmor(ctx, time);
-  else if (tank.kind === 'Commander') drawCommanderTrim(ctx);
-  else if (tank.kind === 'Bulldozer') drawBlade(ctx);
-  else if (tank.kind === 'Howitzer') drawAmmunition(ctx);
-  else if (tank.kind === 'Phantom') drawStealthPlates(ctx, time);
+  DETAILS[tank.kind]?.(ctx, time);
   ctx.restore();
 
   if (!colors.turret) return;
@@ -38,6 +40,23 @@ export function drawTankShape(ctx, tank, time) {
   drawTurret(ctx, colors, tank.kind);
   ctx.restore();
 }
+
+/** What makes a kind of tank look different; drawn on the hull. */
+const DETAILS = {
+  Kamikaze: drawExplosives,
+  MineLayer: drawMineRack,
+  Heavy: drawArmor,
+  Commander: drawCommanderTrim,
+  Bulldozer: drawBlade,
+  Howitzer: drawAmmunition,
+  Phantom: drawStealthPlates,
+  Scout: drawRacingStripes,
+  Launcher: drawMissileTubes,
+  Bastion: drawRam,
+  Carrier: drawLandingPad,
+  Mortar: drawAmmunition,
+  Ghost: drawCamouflage
+};
 
 function drawHull(ctx, tank, colors) {
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -71,10 +90,16 @@ const BARRELS = {
   Bulldozer: [[0, 8, 34]],
   Howitzer: [[0, 9, 38]],
   Phantom: [[0, 3.5, 32]],
-  Heavy: [[0, 9, 29]]
+  Heavy: [[0, 9, 29]],
+  Scout: [[0, 4.5, 26]],
+  Launcher: [[0, 5, 25]],
+  Bastion: [[0, 9, 27]],
+  Carrier: [[0, 5, 25]],
+  Mortar: [[0, 13, 22]],
+  Ghost: [[0, 4, 32]]
 };
 const NORMAL_BARREL = [[0, 7, 29]];
-const TURRET_SIZES = { Commander: 11, Howitzer: 12.5, Phantom: 9 };
+const TURRET_SIZES = { Commander: 11, Howitzer: 12.5, Phantom: 9, Scout: 8, Launcher: 7.5, Carrier: 7.5, Mortar: 12, Ghost: 9 };
 
 function drawTurret(ctx, colors, kind) {
   ctx.fillStyle = '#2b2c27';
@@ -173,7 +198,11 @@ function drawAmmunition(ctx) {
 
 /** Slanted plates with lights that glow slowly. */
 function drawStealthPlates(ctx, time) {
-  ctx.fillStyle = '#26354a';
+  drawPlates(ctx, '#26354a', `rgba(95,208,255,${0.6 + Math.sin(time * 3) * 0.3})`);
+}
+
+function drawPlates(ctx, color, light) {
+  ctx.fillStyle = color;
   for (const side of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(23, side * 5);
@@ -183,7 +212,7 @@ function drawStealthPlates(ctx, time) {
     ctx.lineTo(10, side * 9);
     ctx.fill();
   }
-  ctx.strokeStyle = `rgba(95,208,255,${0.6 + Math.sin(time * 3) * 0.3})`;
+  ctx.strokeStyle = light;
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   for (const side of [-1, 1]) {
@@ -192,6 +221,65 @@ function drawStealthPlates(ctx, time) {
     ctx.lineTo(-16, side * 16.5);
   }
   ctx.stroke();
+}
+
+/** Two stripes, and a nose that makes it look fast. */
+function drawRacingStripes(ctx) {
+  ctx.fillStyle = '#4f9d3a';
+  triangle(ctx, 16, -11, 25, 0, 16, 11);
+  ctx.fillStyle = '#f4f1d8';
+  for (const y of [-6.5, 4]) ctx.fillRect(-18, y, 36, 2.5);
+}
+
+/** A missile on each side, ready to go. */
+function drawMissileTubes(ctx) {
+  for (const y of [-14, 14]) {
+    ctx.fillStyle = '#2f3a2a';
+    roundedRect(ctx, -17, y - 6, 28, 12, 3);
+    ctx.save();
+    ctx.translate(1, y);
+    ctx.scale(1.05, 0.9);
+    drawMissileShape(ctx);
+    ctx.restore();
+  }
+}
+
+/** A wide blade in front and thick plates on the sides. */
+function drawRam(ctx) {
+  ctx.fillStyle = '#3b7a2b';
+  roundedRect(ctx, -16, -20, 32, 6, 2);
+  roundedRect(ctx, -16, 14, 32, 6, 2);
+  ctx.fillStyle = '#d8dde0';
+  ctx.beginPath();
+  ctx.moveTo(17, -21);
+  ctx.lineTo(26, -8);
+  ctx.lineTo(26, 8);
+  ctx.lineTo(17, 21);
+  ctx.lineTo(14, 21);
+  ctx.lineTo(19, 0);
+  ctx.lineTo(14, -21);
+  ctx.fill();
+}
+
+/** A platform behind the turret with a drone on it. */
+function drawLandingPad(ctx) {
+  ctx.fillStyle = '#39423a';
+  roundedRect(ctx, -29, -14, 22, 28, 4);
+  ctx.strokeStyle = '#ffe14d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(-18, 0, 9, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(-18, 0);
+  ctx.scale(0.55, 0.55);
+  drawDroneShape(ctx, 0.4);
+  ctx.restore();
+}
+
+/** Slanted plates, like those of the Phantom, but in green. */
+function drawCamouflage(ctx, time) {
+  drawPlates(ctx, '#234a30', `rgba(150,255,190,${0.55 + Math.sin(time * 3) * 0.3})`);
 }
 
 function drawCommanderTrim(ctx) {
@@ -299,8 +387,18 @@ export function drawJetShadow(ctx) {
 
 /** The colour of the player, so it is clear whose jets these are. */
 export function drawJetMarks(ctx) {
-  ctx.fillStyle = TANK_COLORS.Player.turret;
+  ctx.fillStyle = OWN_COLORS.turret;
   for (const y of [-24, 24]) circle(ctx, -14, y, 4.2);
+}
+
+/** Draws a tank of the player in the middle of a small canvas, for the menus. */
+export function drawTankPicture(canvas) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.scale(canvas.width / 60, canvas.width / 60);
+  drawTankShape(ctx, { kind: canvas.dataset.tank, x: 0, y: 0, angle: -Math.PI / 4, barrelAngle: -Math.PI / 4 }, 0);
 }
 
 export function circle(ctx, x, y, radius) {

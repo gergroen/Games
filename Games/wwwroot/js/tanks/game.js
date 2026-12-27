@@ -3,6 +3,7 @@ import { connect } from './bridge.js';
 import { createWakeLock, keepProgress, vibrate } from './device.js';
 import { createInput } from './input.js';
 import { createRenderer } from './renderer.js';
+import { drawTankPicture } from './shapes.js';
 import * as audio from './audio.js';
 
 // In a menu hardly anything moves. Fewer frames save the battery, but first the last explosions get their time.
@@ -40,6 +41,11 @@ export function toggleFullscreen() {
   if (!session) return;
   const change = document.fullscreenElement ? document.exitFullscreen() : session.container.requestFullscreen?.();
   change?.catch(() => {}); // refused, for example because there was no click
+}
+
+/** Draws the tanks in the menus; call this after the page has changed. */
+export function drawTankPictures() {
+  session?.container.querySelectorAll('canvas[data-tank]').forEach(drawTankPicture);
 }
 
 /** Call when a game starts: unlocks the sound and moves the focus away from the button. */
@@ -96,6 +102,8 @@ function createSession(bridge, dotNetRef, container) {
     else if (action === 'fullscreen') toggleFullscreen();
     else if (phase === 'Upgrading') runUpgradeAction(action);
     else if (action === 'pause') dotNetRef.invokeMethod('TogglePause');
+    else if (action === 'garage') dotNetRef.invokeMethod('ToggleGarage');
+    else if (container.querySelector('.garage') && runGarageAction(action)) return;
     else if (action.startsWith('start')) {
       if (phase !== 'Playing') dotNetRef.invokeMethod('StartOrResume');
       else if (action === 'start-or-pause') dotNetRef.invokeMethod('Pause');
@@ -103,6 +111,20 @@ function createSession(bridge, dotNetRef, container) {
       const worlds = [...container.querySelectorAll('.world')];
       neighbour(worlds, worlds.findIndex(w => w.getAttribute('aria-pressed') === 'true'), action)?.click();
     }
+  }
+
+  /** Moves the focus between the tanks and chooses one. Returns false when the action is not about a tank. */
+  function runGarageAction(action) {
+    const tanks = [...container.querySelectorAll('.tank:enabled')];
+    const focused = tanks.indexOf(document.activeElement);
+    if (action === 'next' || action === 'previous') {
+      const chosen = tanks.findIndex(t => t.getAttribute('aria-pressed') === 'true');
+      neighbour(tanks, focused < 0 ? chosen : focused, action).focus();
+      return true;
+    }
+    if (action !== 'start' || focused < 0) return false;
+    tanks[focused].click();
+    return true;
   }
 
   /** The keyboard and the gamepad move the focus between the cards and choose the one that has it. */
