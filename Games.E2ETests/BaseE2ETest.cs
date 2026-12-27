@@ -132,6 +132,17 @@ public abstract class BaseE2ETest
         Assert.IsTrue(isTrue, $"Not true within {timeoutSeconds} seconds: {condition}");
     }
 
+    /// <summary>
+    /// Does something and waits for its effect in a "frame". It starts to look before the action, because on a busy
+    /// build server a short effect, such as a missile, can be over by the time that the action returns.
+    /// </summary>
+    protected async Task ShouldCause(string condition, Func<Task> action)
+    {
+        var effect = WaitForFrame(condition);
+        await action();
+        await effect;
+    }
+
     /// <summary>Starts a game as an experienced player, who easily wins the first wave.</summary>
     protected async Task StartAsVeteran()
     {
@@ -145,20 +156,25 @@ public abstract class BaseE2ETest
         var deadline = DateTime.UtcNow.AddSeconds(90);
         while (true)
         {
-            var frame = await Frame();
-            if (frame.GetProperty("phase").GetString() == "Upgrading") break;
+            if (await AimAtNearestEnemy(aim) == "Upgrading") break;
             if (DateTime.UtcNow > deadline) Assert.Fail("The wave was not won");
-
-            var player = frame.GetProperty("player");
-            var target = frame.GetProperty("enemies").EnumerateArray()
-                .Select(e => (X: Difference(e, player, "x"), Y: Difference(e, player, "y")))
-                .OrderBy(d => Math.Sqrt(d.X * d.X + d.Y * d.Y))
-                .FirstOrDefault((X: 0, Y: -1));
-            double distance = Math.Sqrt(target.X * target.X + target.Y * target.Y);
-            await aim(target.X / distance, target.Y / distance);
             await Page.WaitForTimeoutAsync(50);
         }
         await Assertions.Expect(Page.Locator(".upgrade:enabled")).ToHaveCountAsync(3);
+    }
+
+    /// <summary>Lets "aim" point at the nearest enemy, or up when there is none. Returns the phase of the game.</summary>
+    protected async Task<string> AimAtNearestEnemy(Func<double, double, Task> aim)
+    {
+        var frame = await Frame();
+        var player = frame.GetProperty("player");
+        var target = frame.GetProperty("enemies").EnumerateArray()
+            .Select(e => (X: Difference(e, player, "x"), Y: Difference(e, player, "y")))
+            .OrderBy(d => Math.Sqrt(d.X * d.X + d.Y * d.Y))
+            .FirstOrDefault((X: 0, Y: -1));
+        double distance = Math.Sqrt(target.X * target.X + target.Y * target.Y);
+        await aim(target.X / distance, target.Y / distance);
+        return frame.GetProperty("phase").GetString()!;
 
         static double Difference(JsonElement a, JsonElement b, string name) => a.GetProperty(name).GetDouble() - b.GetProperty(name).GetDouble();
     }

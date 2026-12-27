@@ -61,16 +61,17 @@ public class TankBattleGameTests : BaseE2ETest
             // Also while the other button keeps firing
             await Page.Mouse.MoveAsync(1000, 360);
             await Page.Mouse.DownAsync();
-            await Page.Mouse.DownAsync(new() { Button = MouseButton.Right });
-            await Page.Mouse.UpAsync(new() { Button = MouseButton.Right });
-            await WaitForFrame("frame.shots.some(s => s.missile)");
+            await ShouldCause("frame.shots.some(s => s.missile)", async () =>
+            {
+                await Page.Mouse.DownAsync(new() { Button = MouseButton.Right });
+                await Page.Mouse.UpAsync(new() { Button = MouseButton.Right });
+            });
             await WaitForFrame("frame.shots.some(s => s.team === 'Player' && !s.missile)");
             await Page.Mouse.UpAsync();
         }
         else
         {
-            await Page.Keyboard.PressAsync("KeyE");
-            await WaitForFrame("frame.shots.some(s => s.missile)");
+            await ShouldCause("frame.shots.some(s => s.missile)", () => Page.Keyboard.PressAsync("KeyE"));
         }
 
         await Expect(Page.Locator("#hudMissiles")).ToHaveCountAsync(0);
@@ -452,9 +453,9 @@ public class TouchTests : BaseE2ETest
         await HoldStick("move", 0.5, 0, pointerId: 11);
         await WaitForFrame("frame.enemies.some(e => Math.hypot(e.x - frame.player.x, e.y - frame.player.y) < 700)");
 
-        await button.DispatchEventAsync("pointerdown", new { pointerId = 12, pointerType = "touch", bubbles = true });
+        await ShouldCause("frame.shots.some(s => s.missile)",
+            () => button.DispatchEventAsync("pointerdown", new { pointerId = 12, pointerType = "touch", bubbles = true }));
 
-        await WaitForFrame("frame.shots.some(s => s.missile)");
         await Expect(button).ToBeHiddenAsync();
     }
 
@@ -525,9 +526,9 @@ public class TouchTests : BaseE2ETest
 
         Assert.AreEqual(780, await Page.EvalOnSelectorAsync<int>("#tankCanvas", "c => c.width"), "Twice the width; more costs too much battery");
         var hud = await Page.Locator(".hud").BoundingBoxAsync();
-        var buttons = await Page.Locator(".hud-buttons").BoundingBoxAsync();
-        var status = await Page.Locator(".hud-status").BoundingBoxAsync();
         Assert.IsLessThanOrEqualTo(390f, hud!.X + hud.Width);
-        Assert.IsLessThanOrEqualTo(buttons!.X, status!.X + status.Width, "Score and buttons overlap");
+        // Measured at once, because the start of a wave makes the score wider and moves the buttons
+        double gap = await Page.EvaluateAsync<double>("document.querySelector('.hud-buttons').getBoundingClientRect().left - document.querySelector('.hud-status').getBoundingClientRect().right");
+        Assert.IsGreaterThanOrEqualTo(0, gap, "Score and buttons overlap");
     }
 }
