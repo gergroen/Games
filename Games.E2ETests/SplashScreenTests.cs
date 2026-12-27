@@ -39,14 +39,19 @@ public class SplashScreenTests : BaseE2ETest
     [TestMethod, Timeout(120_000)]
     public async Task SplashScreen_ShouldNotBlockTheMenu_WhileItFades()
     {
-        await Page.GotoAsync(BaseUrl);
-        var pointerEvents = await Page.WaitForFunctionAsync("""
-            () => {
+        // Looks from the start, because the fading is over within a second
+        await Page.AddInitScriptAsync("""
+            new MutationObserver((_, observer) => {
                 const splash = document.querySelector('#splash.done');
-                return splash && getComputedStyle(splash).pointerEvents;
-            }
+                if (!splash) return;
+                window.fadingPointerEvents = getComputedStyle(splash).pointerEvents;
+                observer.disconnect();
+            }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
             """);
 
+        await Page.GotoAsync(BaseUrl);
+
+        var pointerEvents = await Page.WaitForFunctionAsync("window.fadingPointerEvents");
         Assert.AreEqual("none", await pointerEvents.JsonValueAsync<string>());
     }
 }

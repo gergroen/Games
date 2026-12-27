@@ -11,7 +11,8 @@ public class GarageTests : BaseE2ETest
     private ILocator Title => Page.Locator(".panel h1");
     private ILocator GarageButton => Page.Locator(".garage-button");
     private ILocator Done => Page.GetByRole(AriaRole.Button, new() { Name = "Done" });
-    private ILocator Tank(string name) => Page.Locator(".tank").Filter(new() { Has = Page.Locator("b", new() { HasTextString = name }) });
+    private ILocator Tanks => Page.Locator(".garage .tank"); // the loading screen has a tank, too
+    private ILocator Tank(string name) => Tanks.Filter(new() { Has = Page.Locator("b", new() { HasTextString = name }) });
 
     private Task LoadProgress(int xp, int bestWave, string tank = "Standard") => Page.AddInitScriptAsync(
         $$"""localStorage.getItem('tanks.progress') ?? localStorage.setItem('tanks.progress', '{"Xp":{{xp}},"BestWave":{{bestWave}},"Tank":"{{tank}}"}')""");
@@ -25,7 +26,7 @@ public class GarageTests : BaseE2ETest
 
         await GarageButton.ClickAsync();
         await Expect(Title).ToHaveTextAsync("Your tanks");
-        await Expect(Page.Locator(".tank")).ToHaveCountAsync(7);
+        await Expect(Tanks).ToHaveCountAsync(7);
         await Expect(Page.Locator(".tank:enabled b")).ToHaveTextAsync(["Standard", "Scout", "Launcher"]);
         await Expect(Page.Locator(".tank:disabled small")).ToHaveTextAsync(["Reach wave 11", "Reach level 15", "Reach wave 21", "Reach level 25"]);
         await Tank("Launcher").ClickAsync();
@@ -36,9 +37,9 @@ public class GarageTests : BaseE2ETest
 
         await ReloadGame();
         await Expect(GarageButton).ToHaveTextAsync("Launcher");
+        await Expect(Page.Locator("#hudMissiles")).ToContainTextAsync("Missiles 3");
         await StartButton.ClickAsync();
         await WaitForFrame("frame.phase === 'Playing' && frame.player.kind === 'Launcher'");
-        await Expect(Page.Locator("#hudMissiles")).ToContainTextAsync("Missiles 3");
     }
 
     [TestMethod]
@@ -62,7 +63,7 @@ public class GarageTests : BaseE2ETest
         await Expect(Tank("Scout")).ToBeFocusedAsync();
         await Page.Keyboard.PressAsync("ArrowDown");
         await Expect(Tank("Launcher")).ToBeFocusedAsync();
-        await Page.Keyboard.PressAsync("ArrowLeft");
+        Assert.Contains("Scout", await FocusAfter("ArrowLeft"));
         await Page.Keyboard.PressAsync("Enter");
         await Expect(Tank("Scout")).ToHaveAttributeAsync("aria-pressed", "true");
         await Page.Keyboard.PressAsync("Escape");
@@ -85,7 +86,7 @@ public class GarageTests : BaseE2ETest
 
         await Page.WaitForFunctionAsync("""
             () => {
-                const pictures = [...document.querySelectorAll('.tank canvas')].map(canvas => canvas.toDataURL());
+                const pictures = [...document.querySelectorAll('.garage .tank canvas')].map(canvas => canvas.toDataURL());
                 const empty = document.createElement('canvas');
                 empty.width = empty.height = 112;
                 return new Set([empty.toDataURL(), ...pictures]).size === 8;
@@ -105,28 +106,30 @@ public class GarageTests : BaseE2ETest
         await OpenGame();
         await GarageButton.ClickAsync();
 
-        foreach (var item in (await Page.Locator(".tank").AllAsync()).Append(Done))
+        await Expect(Tanks).ToHaveCountAsync(7);
+        foreach (var item in (await Tanks.AllAsync()).Append(Done))
         {
             await item.ScrollIntoViewIfNeededAsync();
             var box = (await item.BoundingBoxAsync())!;
             Assert.IsTrue(box.X >= 0 && box.X + box.Width <= width && box.Y >= -1 && box.Y + box.Height <= height + 1, $"Something does not fit on {width}x{height}");
         }
-        string[] cutOff = await Page.EvaluateAsync<string[]>("[...document.querySelectorAll('.tank, .tank *')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map(e => e.textContent)");
+        string[] cutOff = await Page.EvaluateAsync<string[]>("[...document.querySelectorAll('.garage .tank, .garage .tank *')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map(e => e.textContent)");
         Assert.AreEqual("", string.Join(", ", cutOff));
     }
 
     [TestMethod]
     public async Task NewTank_ShouldBeAnnounced_DuringTheBattle()
     {
-        await LoadProgress(5245, 0); // the first tank that is destroyed gives level 15
+        await LoadProgress(14_995, 21); // the first tank that is destroyed gives level 25
         await StartGame();
         await Page.Mouse.MoveAsync(640, 200);
         await Page.Mouse.DownAsync();
-        var win = WinWave((x, y) => Page.Mouse.MoveAsync((float)(640 + x * 200), (float)(360 + y * 200)));
-
-        await Expect(Page.Locator(".banner")).ToContainTextAsync("New tank: Carrier", new() { Timeout = 90_000 });
-
-        await win;
+        var announced = Expect(Page.Locator(".banner")).ToContainTextAsync("New tank: Ghost", new() { Timeout = 120_000 });
+        await WinWave();
         await Page.Mouse.UpAsync();
+
+        // When the wave was won quickly, the message waits until an upgrade is chosen
+        await Page.Keyboard.PressAsync("Digit1");
+        await announced;
     }
 }
