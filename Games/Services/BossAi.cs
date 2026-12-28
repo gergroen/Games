@@ -29,6 +29,8 @@ public static class BossAi
         EnemyBehavior.Bulldozer => [EnemyAction.Charge, EnemyAction.ScatterMines, EnemyAction.Charge, EnemyAction.ShellRing],
         EnemyBehavior.Howitzer => [EnemyAction.Barrage, EnemyAction.ShellSpiral],
         EnemyBehavior.Phantom => [EnemyAction.Cloak, EnemyAction.ShellFan, EnemyAction.MissileSalvo],
+        EnemyBehavior.Bunker => [EnemyAction.Barrage, EnemyAction.ShellFan],
+        EnemyBehavior.MegaTank => [EnemyAction.MissileSalvo, EnemyAction.ShellSpiral, EnemyAction.Barrage, EnemyAction.CallReinforcements],
         _ => [EnemyAction.MissileSalvo, EnemyAction.ShellRing, EnemyAction.CallReinforcements]
     };
 
@@ -42,7 +44,7 @@ public static class BossAi
     }
 
     /// <summary>Moves a boss that is not free to drive around, for example during a charge. Returns false when it is.</summary>
-    public static bool TryMove(EnemyTank boss, double toPlayer, ObstacleMap map, double dt)
+    public static bool TryMove(EnemyTank boss, double toTarget, ObstacleMap map, double dt)
     {
         if (boss.ChargeTime > 0)
         {
@@ -53,7 +55,7 @@ public static class BossAi
         }
 
         bool takesAim = boss.IsWarning && NextAttack(boss) == EnemyAction.Charge;
-        if (takesAim) boss.Angle = EnemyAi.RotateTowards(boss.Angle, toPlayer, 5 * dt);
+        if (takesAim) boss.Angle = EnemyAi.RotateTowards(boss.Angle, toTarget, 5 * dt);
         if (!takesAim && boss.StunTime <= 0 && (boss.BurstsLeft == 0 || boss.Burst != EnemyAction.ShellSpiral)) return false;
         map.Drive(boss, 0, 0, dt);
         return true;

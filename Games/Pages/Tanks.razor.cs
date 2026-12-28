@@ -29,6 +29,8 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private bool _canUseFullscreen;
     private bool _isSettingsOpen;
     private bool _isGarageOpen;
+    private bool _isMapOpen;
+    private bool _isStartingOver; // asks if the player is sure
     private bool _isNewBest;
     private long _gameOverAt;
     private long _offeredAt;
@@ -37,7 +39,8 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private readonly record struct Hud(
         GamePhase Phase, int Hp, int MaxHp, int Level, int XpPercent, int Wave, int Enemies, int Score,
         int ShieldTime, int FirePowerTime, int SpeedBoostTime, int HideTime, int Drones, int DroneTime, int Missiles, int Airstrikes, string Boss, int BossPercent,
-        string Banner, string BannerHint, bool CanRestart, bool CanChoose);
+        string Banner, string BannerHint, bool CanRestart, bool CanChoose,
+        bool IsCampaign, string Mission, string Objective, string Radio);
 
     private sealed record BrowserFeatures(bool Fullscreen);
 
@@ -48,14 +51,16 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         if (!firstRender)
         {
             // The menus show tanks, which JavaScript draws
-            if (_module is not null && _hud.Phase is GamePhase.Ready or GamePhase.GameOver) await DrawTankPictures();
+            if (_module is not null && _hud.Phase is GamePhase.Ready or GamePhase.GameOver) await Draw("drawTankPictures");
+            if (_module is not null && _isMapOpen) await Draw("drawWorldMap");
             return;
         }
 
         _progress = await ProgressStore.LoadAsync();
-        Battlefield.LoadProgress(_progress.Xp, _progress.BestWave);
+        Battlefield.LoadProgress(_progress.Xp, _progress.BestWave, _progress.Campaign);
         Battlefield.SelectTank(_progress.Tank);
         Battlefield.SelectWorld(_progress.World);
+        Battlefield.SelectMode(_progress.Mode);
         _hud = CreateHud();
 
         _selfRef = DotNetObjectReference.Create(this);
@@ -78,7 +83,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         Battlefield.Update(dt, input);
         var frame = Battlefield.TakeFrame();
 
-        if (frame.Events.Any(e => e.Type is GameEventType.WaveCleared or GameEventType.GameOver)) SaveProgress();
+        if (frame.Events.Any(e => e.Type is GameEventType.WaveCleared or GameEventType.GameOver or GameEventType.MissionComplete or GameEventType.MissionFailed)) SaveProgress();
         if (frame.Phase == GamePhase.Upgrading && _offeredAt == 0) _offeredAt = Environment.TickCount64;
         RefreshHud();
         return frame;
@@ -86,7 +91,9 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
     [JSInvokable]
     public MapState GetMap() => new(
-        Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.World, Battlefield.Map.Obstacles, Battlefield.Map.Ground);
+        Battlefield.MapId, Battlefield.Map.Size, Battlefield.Map.World, Battlefield.Map.Obstacles, Battlefield.Map.Ground, Battlefield.Map.Regions,
+        [.. Battlefield.Campaign?.World.Roads.Select(r => r.Points) ?? []],
+        [.. Battlefield.Campaign?.World.Places.Select(p => new PlaceView(p.Name, p.Center.X, p.Center.Y)) ?? []]);
 
     [JSInvokable]
     public void Pause()
@@ -117,6 +124,7 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         }
         else if (Battlefield.Phase == GamePhase.Paused)
         {
+            _isMapOpen = false;
             Battlefield.Resume();
             FocusGame();
         }
@@ -131,6 +139,28 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     {
         _progress = _progress with { Muted = !_progress.Muted };
         ApplySettings();
+        StateHasChanged();
+    }
+
+    /// <summary>Opens or closes the map of the campaign. On the start screen the same key changes the mode.</summary>
+    [JSInvokable]
+    public void ToggleMap()
+    {
+        if (_isSettingsOpen || _isGarageOpen) return;
+        if (Battlefield.Phase == GamePhase.Ready)
+        {
+            SelectMode(Battlefield.Mode == GameMode.Campaign ? GameMode.Survival : GameMode.Campaign);
+        }
+        else if (_isMapOpen)
+        {
+            StartOrResume();
+            return;
+        }
+        else if (Battlefield.Mode == GameMode.Campaign && Battlefield.Phase is GamePhase.Playing or GamePhase.Paused)
+        {
+            Pause();
+            _isMapOpen = true;
+        }
         StateHasChanged();
     }
 
@@ -190,9 +220,46 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         if (!CanChoose) return;
         Battlefield.ChooseUpgrade(index);
         _offeredAt = 0;
+        if (Battlefield.Mode == GameMode.Campaign) SaveProgress(); // it is kept for the whole campaign
         if (Battlefield.Phase == GamePhase.Playing) FocusGame();
         else RefreshHud(); // after a boss there is a second choice
     }
+
+    private void SelectMode(GameMode mode)
+    {
+        Battlefield.SelectMode(mode);
+        _isStartingOver = false;
+        _progress = _progress with { Mode = mode };
+        SaveProgress();
+        RefreshHud(); // the upgrades of the campaign can give more health
+    }
+
+    /// <summary>Goes back to the start screen.</summary>
+    private void Quit()
+    {
+        SaveProgress();
+        Battlefield.Quit();
+        _isStartingOver = false;
+        _gameOverAt = 0;
+        _isNewBest = false;
+        RefreshHud();
+    }
+
+    private void StartCampaignOver()
+    {
+        Battlefield.StartCampaignOver();
+        _isStartingOver = false;
+        SaveProgress();
+        RefreshHud();
+    }
+
+    private void GiveUpMission()
+    {
+        Battlefield.GiveUpMission();
+        StartOrResume();
+    }
+
+    private void TrackMission(PlaceId place) => Battlefield.Campaign?.Track(place);
 
     private void SelectWorld(World world)
     {
@@ -209,11 +276,11 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         RefreshHud(); // another tank has another health
     }
 
-    private async Task DrawTankPictures()
+    private async Task Draw(string pictures)
     {
         try
         {
-            await _module!.InvokeVoidAsync("drawTankPictures");
+            await _module!.InvokeVoidAsync(pictures);
         }
         catch (JSException) when (_isDisposed)
         {
@@ -234,6 +301,21 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
 
     // --- State ---
 
+    /// <summary>For example "Chapter 1 of 3 · 2 of 12 missions".</summary>
+    private string CampaignStatus
+    {
+        get
+        {
+            var progress = Battlefield.CampaignProgress ?? new CampaignProgress(0);
+            int chapter = Campaign.ChapterOf(progress);
+            return chapter == 0
+                ? $"The country is free · {progress.SideMissions} side missions"
+                : $"Chapter {chapter} of {MissionPlan.Chapters} · {progress.Completed.Count} of {MissionPlan.Story.Count} missions";
+        }
+    }
+
+    private bool HasCampaignProgress => Battlefield.CampaignProgress is { } progress && progress.Completed.Count + progress.Upgrades.Count + progress.Choices > 0;
+
     private bool CanRestart => Battlefield.Phase == GamePhase.GameOver
         && _gameOverAt > 0 && Environment.TickCount64 - _gameOverAt > ButtonDelayMs;
 
@@ -249,14 +331,16 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
     private void SaveProgress()
     {
         if (Battlefield.Phase == GamePhase.GameOver && _gameOverAt == 0) _gameOverAt = Environment.TickCount64;
-        if (Battlefield.Score > _progress.HighScore) _isNewBest = true;
-
-        _progress = _progress with
+        _progress = _progress with { Xp = Battlefield.Player.Xp, Campaign = Battlefield.CampaignProgress };
+        if (Battlefield.Mode == GameMode.Survival)
         {
-            Xp = Battlefield.Player.Xp,
-            HighScore = Math.Max(_progress.HighScore, Battlefield.Score),
-            BestWave = Math.Max(_progress.BestWave, Battlefield.Wave)
-        };
+            if (Battlefield.Score > _progress.HighScore) _isNewBest = true;
+            _progress = _progress with
+            {
+                HighScore = Math.Max(_progress.HighScore, Battlefield.Score),
+                BestWave = Math.Max(_progress.BestWave, Battlefield.Wave)
+            };
+        }
         _ = ProgressStore.SaveAsync(_progress);
     }
 
@@ -273,7 +357,9 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
         var player = Battlefield.Player;
         int levelStart = PlayerProgression.XpForLevel(player.Level);
         int levelEnd = PlayerProgression.XpForLevel(player.Level + 1);
-        var boss = Battlefield.Enemies.Find(e => e.Type.IsBoss);
+        var campaign = Battlefield.Campaign;
+        var boss = campaign is null ? Battlefield.Enemies.Find(e => e.Type.IsBoss) : null;
+        double? bossHealth = campaign is null ? (double?)boss?.Hp / boss?.MaxHp : campaign.Active?.BossHealth;
         return new Hud(
             Battlefield.Phase, player.Hp, player.MaxHp, player.Level,
             (player.Xp - levelStart) * 100 / (levelEnd - levelStart),
@@ -281,8 +367,10 @@ public partial class Tanks : ComponentBase, IAsyncDisposable
             (int)Math.Ceiling(player.ShieldTime), (int)Math.Ceiling(player.FirePowerTime), (int)Math.Ceiling(player.SpeedBoostTime),
             (int)Math.Ceiling(player.HideTime),
             Battlefield.Drones.Count, (int)Math.Ceiling(Battlefield.Drones.FirstOrDefault()?.RemainingTime ?? 0), player.Missiles, player.Airstrikes,
-            boss?.Behavior.ToString() ?? "", boss is null ? 0 : Math.Max(1, (int)(100.0 * boss.Hp / boss.MaxHp)),
-            Battlefield.Banner, Battlefield.BannerHint, CanRestart, CanChoose);
+            boss?.Behavior.ToString() ?? "", bossHealth is null ? 0 : Math.Max(1, (int)(100 * bossHealth)),
+            Battlefield.Banner, Battlefield.BannerHint, CanRestart, CanChoose,
+            campaign is not null, campaign?.Active?.Plan.Name ?? $"Next: {campaign?.Tracked.Plan.Name}",
+            campaign?.Active?.Objective ?? campaign?.Tracked.Plan.Description ?? "", campaign?.Radio ?? "");
     }
 
     public async ValueTask DisposeAsync()

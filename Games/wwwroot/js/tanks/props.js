@@ -390,6 +390,49 @@ function pine(ctx, x, y, radius, random) {
   });
 }
 
+/** Bags in rows on top of each other. */
+function sandbags(ctx, width, height, world, random) {
+  ctx.fillStyle = SHADOW;
+  ctx.beginPath();
+  ctx.roundRect(5, 6, width, height, 6);
+  ctx.fill();
+  const isWide = width >= height, length = isWide ? width : height, depth = isWide ? height : width;
+  const bag = (along, across, size, thickness, color) => {
+    const [x, y, w, h] = isWide ? [along, across, size, thickness] : [across, along, thickness, size];
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(70,54,26,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+  };
+  const colors = world.house.hasSnow ? ['#c9cdc8', '#dfe4e4', '#b9bcb2'] : ['#b19a63', '#a58d56', '#bda670'];
+  const count = Math.max(2, Math.round(length / 20)), size = length / count, half = depth / 2;
+  for (const across of [0, half]) for (let i = 0; i < count; i++) bag(i * size, across, size, half, pick(random, colors));
+  for (let i = 0; i < count - 1; i++) bag((i + 0.5) * size, depth * 0.22, size, depth * 0.56, pick(random, colors));
+}
+
+/** Posts with barbed wire. A shell goes through it, a tank does not. */
+function fence(ctx, width, height) {
+  const isWide = width >= height, length = isWide ? width : height, middle = (isWide ? height : width) / 2;
+  const at = (along, across) => isWide ? [along, across] : [across, along];
+  lines(ctx, 'rgba(0,0,0,0.25)', 3, add => add(...at(4, middle + 6), ...at(length, middle + 6)));
+  for (const offset of [-3.5, 0, 3.5]) {
+    lines(ctx, '#aab2b6', 1.1, add => {
+      add(...at(0, middle + offset), ...at(length, middle + offset));
+      for (let i = 5 + offset; i < length; i += 9) add(...at(Math.max(0, i - 1.5), middle + offset - 2), ...at(i + 1.5, middle + offset + 2));
+    });
+  }
+  const posts = Math.max(1, Math.round(length / 44));
+  for (let i = 0; i <= posts; i++) {
+    const [x, y] = at(5 + i * (length - 10) / posts, middle);
+    disc(ctx, x + 3, y + 4, 5, 'rgba(0,0,0,0.3)');
+    disc(ctx, x, y, 5, '#5b4630');
+    disc(ctx, x - 1, y - 1, 3, '#8a6d4b');
+  }
+}
+
 function hedge(ctx, width, height, world, random) {
   ctx.fillStyle = SHADOW;
   ctx.fillRect(SHADOW_X - 2, SHADOW_Y - 1, width, height);
@@ -782,7 +825,9 @@ export const DECORATIONS = {
 };
 
 /** Painted from the upper left corner, with a width and a height. */
-export const BOXES = { Wall: wall, House: house, Barn: barn, Hedge: hedge, IceBlock: iceBlock, Field: field, Road: road };
+export const BOXES = {
+  Wall: wall, House: house, Barn: barn, Hedge: hedge, IceBlock: iceBlock, Sandbags: sandbags, Fence: fence, Field: field, Road: road
+};
 
 /** Painted around the middle, with a radius. */
 export const ROUND = {

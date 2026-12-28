@@ -9,10 +9,10 @@ const MOVE_KEYS = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0],
   KeyD: [1, 0], ArrowRight: [1, 0]
 };
-const ACTION_KEYS = { Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyF: 'fullscreen', KeyG: 'garage' };
+const ACTION_KEYS = { Enter: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyF: 'fullscreen', KeyG: 'garage', KeyN: 'map' };
 const WEAPON_KEYS = { KeyE: 'missile', KeyQ: 'airstrike' };
 const CHOICE_KEY = /^(Digit|Numpad)[1-3]$/;
-const PAD = { A: 0, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+const PAD = { A: 0, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, SELECT: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
 
 /**
  * @param container the game element
@@ -109,6 +109,7 @@ export function createInput(container, canvas, signal, getPlayerPosition) {
     if (justPressed(PAD.START)) actions.push('start-or-pause');
     if (justPressed(PAD.A)) actions.push('start');
     if (justPressed(PAD.SELECT)) actions.push('fullscreen');
+    if (justPressed(PAD.X)) actions.push('map');
     if (justPressed(PAD.LB) || justPressed(PAD.RB)) weapons.add('missile');
     if (justPressed(PAD.Y)) {
       weapons.add('airstrike');

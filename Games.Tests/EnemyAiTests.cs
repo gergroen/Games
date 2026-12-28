@@ -11,7 +11,11 @@ public class EnemyAiTests
     public static IEnumerable<object[]> Behaviors => Enum.GetValues<EnemyBehavior>().Select(b => new object[] { b });
 
     public static IEnumerable<object[]> BehaviorsAndWorlds =>
-        from behavior in Enum.GetValues<EnemyBehavior>() from world in Enum.GetValues<World>() select new object[] { behavior, world };
+        from behavior in Enum.GetValues<EnemyBehavior>().Where(IsVehicle) from world in Enum.GetValues<World>() select new object[] { behavior, world };
+
+    /// <summary>The others stay in their place or belong to a mega tank, which stays in its arena.</summary>
+    private static bool IsVehicle(EnemyBehavior behavior) =>
+        !EnemyType.Of(behavior).IsBuilding && behavior is not (EnemyBehavior.MegaTank or EnemyBehavior.MegaTrack or EnemyBehavior.MegaTurret);
 
     [TestMethod]
     [DynamicData(nameof(BehaviorsAndWorlds))]

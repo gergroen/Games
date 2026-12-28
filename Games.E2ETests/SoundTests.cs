@@ -11,11 +11,11 @@ public class SoundTests : BaseE2ETest
 
         var problems = await Page.EvaluateAsync<string[]>("""
             async () => {
-                const { SOUNDS, loadRecording } = await import(new URL('js/tanks/sounds.js', document.baseURI).href);
+                const { SOUNDS, loadRecording, recordingOf } = await import(new URL('js/tanks/sounds.js', document.baseURI).href);
                 const problems = [], silence = 0.05, closeTo = (value, expected) => Math.abs(value - expected) < 0.06;
                 const peak = (data, from, to) => data.subarray(from * 44100, to * 44100).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
                 for (const [name, { length, variants }] of Object.entries(SOUNDS)) {
-                    const recording = await loadRecording(name), data = recording.getChannelData(0);
+                    const recording = await loadRecording(recordingOf(name)), data = recording.getChannelData(0);
                     if (!closeTo(recording.duration, variants * (length + silence) + silence)) problems.push(`${name} takes ${recording.duration} s`);
                     for (let i = 0; i < variants; i++) {
                         const start = silence + i * (length + silence);
@@ -78,7 +78,7 @@ public class SoundTests : BaseE2ETest
         await Page.EvaluateAsync("""
             async () => {
                 const game = await import(new URL('js/tanks/game.js', document.baseURI).href);
-                while (game.getAudioState().sounds.length < 29) await new Promise(resolve => setTimeout(resolve, 100));
+                while (game.getAudioState().sounds.length < 30) await new Promise(resolve => setTimeout(resolve, 100));
             }
             """);
     }

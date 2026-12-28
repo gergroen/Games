@@ -1,8 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace Games.Models.Tanks;
 
+/// <summary>The browser remembers the names of those that were chosen in a campaign.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<UpgradeType>))]
 public enum UpgradeType { DoubleBarrel, Ricochet, HeavyShells, FastLoader, Armor, Hull, Engine, DroneBattery, DroneMissiles, MissileRack, RepairCrew, Ammunition, Plating, Scouts, SupplyDrop }
 
-/// <summary>An improvement that the player can choose after a wave. It lasts until the end of the game.</summary>
+/// <summary>An improvement that the player can choose after a wave or a mission. It lasts until the end of the game or the campaign.</summary>
 /// <param name="MaxLevel">How often it can be chosen. The endless ones only appear when the others run out.</param>
 public sealed record Upgrade(UpgradeType Type, string Name, string Description, int MaxLevel = Upgrade.Endless)
 {
@@ -21,7 +25,7 @@ public sealed record Upgrade(UpgradeType Type, string Name, string Description, 
         new(UpgradeType.Engine, "Tuned engine", "Drive 10% faster", 3),
         new(UpgradeType.DroneBattery, "Drone battery", "A drone joins you now, and drones stay 10 seconds longer", 2),
         new(UpgradeType.DroneMissiles, "Drone missiles", "A drone joins you now. Drones also fire missiles, at level 2 twice as often", 2),
-        new(UpgradeType.MissileRack, "Missile rack", "Two missiles before every wave, and room for two more", 2),
+        new(UpgradeType.MissileRack, "Missile rack", "Two missiles before every wave or mission, and room for two more", 2),
         new(UpgradeType.RepairCrew, "Repair crew", "Repairs 4 health for every tank you destroy", 2),
         new(UpgradeType.Ammunition, "Better ammunition", "10% more damage with all your weapons"),
         new(UpgradeType.Plating, "Extra plating", "20 more health, repaired at once"),

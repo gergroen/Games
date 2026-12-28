@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Games.Models.Tanks;
 
 namespace Games.Tests;
@@ -13,8 +14,10 @@ public class SoundTests
 
         foreach (var type in Enum.GetNames<GameEventType>())
         {
-            Assert.Contains($"\n  {type}: {{", script);
-            Assert.IsTrue(File.Exists(Path.Combine(root, "audio", $"{type}.mp3")), type);
+            var sound = Regex.Match(script, $"\n  {type}: {{( recording: '(\\w+)',)?");
+            Assert.IsTrue(sound.Success, type);
+            string recording = sound.Groups[2].Success ? sound.Groups[2].Value : type;
+            Assert.IsTrue(File.Exists(Path.Combine(root, "audio", $"{recording}.mp3")), recording);
         }
     }
 }

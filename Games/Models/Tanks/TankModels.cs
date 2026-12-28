@@ -6,7 +6,16 @@ namespace Games.Models.Tanks;
 public enum Team { Player, Enemy }
 
 [JsonConverter(typeof(JsonStringEnumConverter<EnemyBehavior>))]
-public enum EnemyBehavior { Aggressive, Shy, Circler, Sniper, Wanderer, Flanker, Kamikaze, MineLayer, Heavy, Commander, Bulldozer, Howitzer, Phantom }
+public enum EnemyBehavior
+{
+    Aggressive, Shy, Circler, Sniper, Wanderer, Flanker, Kamikaze, MineLayer, Heavy, Commander, Bulldozer, Howitzer, Phantom,
+
+    // Only in the campaign. The track and the turret are parts of a mega tank; the others are buildings
+    MegaTank, MegaTrack, MegaTurret, Bunker, Tower, Generator, Radar, Gate
+}
+
+/// <summary>Who fights on the side of the player: a truck of a convoy, or a tank that was freed.</summary>
+public enum AllyKind { Truck, Friend }
 
 /// <summary>Where the battle takes place. Every world has its own look and its own effect on the battle.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<World>))]
@@ -24,7 +33,8 @@ public enum GameEventType
     PlayerFire, EnemyFire, MissileFire, DroneFire, JetFire, Airstrike, MineLaid,
     Hit, ArmorHit, WallHit, Blast, Explosion, Kill, PlayerHit,
     PowerUp, UpgradeChosen, LevelUp,
-    WaveStart, WaveCleared, BossStart, BossWarning, Charge, Crash, Barrage, Cloak, Reinforcement, BossKill, GameOver
+    WaveStart, WaveCleared, BossStart, BossWarning, Charge, Crash, Barrage, Cloak, Reinforcement, BossKill, GameOver,
+    Radio, Alarm, MissionStart, MissionComplete, MissionFailed
 }
 
 /// <summary>What an enemy does besides driving and aiming. The ones after Detonate are the special attacks of the bosses.</summary>
@@ -43,15 +53,15 @@ public readonly record struct PlayerInput(double MoveX, double MoveY, double Aim
 
 /// <summary>Everything a tank cannot drive through. A tree is a palm in the desert and a pine in the snow.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ObstacleKind>))]
-public enum ObstacleKind { Wall, House, Barn, Hedge, IceBlock, Silo, HayBale, Tree, Rock, Cactus, Igloo, Water }
+public enum ObstacleKind { Wall, House, Barn, Hedge, IceBlock, Sandbags, Fence, Silo, HayBale, Tree, Rock, Cactus, Igloo, Water }
 
 /// <summary>Something solid on the battlefield. X and Y are the top-left corner; a round one fills the circle inside.</summary>
 public readonly record struct Obstacle(double X, double Y, double Width, double Height, ObstacleKind Kind = ObstacleKind.Wall)
 {
     public bool IsRound => Kind >= ObstacleKind.Silo;
 
-    /// <summary>Shots fly over water, and tanks can see each other across it.</summary>
-    public bool StopsShots => Kind != ObstacleKind.Water;
+    /// <summary>Shots fly over water and through a fence, and tanks can see each other across it.</summary>
+    public bool StopsShots => Kind is not (ObstacleKind.Water or ObstacleKind.Fence);
 
     public static Obstacle Round(ObstacleKind kind, double centerX, double centerY, double radius) =>
         new(centerX - radius, centerY - radius, 2 * radius, 2 * radius, kind);
@@ -91,6 +101,12 @@ public abstract class Tank
     public bool IsAlive => Hp > 0;
     public virtual double Radius => DefaultRadius;
 
+    /// <summary>The enemies do not know where it is.</summary>
+    public virtual bool IsHidden => false;
+
+    /// <summary>Where the enemies think that the tank is.</summary>
+    public virtual (double X, double Y) SeenAt => (X, Y);
+
     public virtual double EffectiveSpeed =>
         Speed * (MinSpeedFactor + (1 - MinSpeedFactor) * Math.Clamp((double)Hp / MaxHp, 0, 1));
 }
@@ -120,10 +136,8 @@ public class PlayerTank : Tank
 
     /// <summary>How long the enemies still do not see the tank, in seconds.</summary>
     public double HideTime { get; set; }
-    public bool IsHidden => HideTime > 0;
-
-    /// <summary>Where the enemies think that the tank is.</summary>
-    public (double X, double Y) SeenAt => IsHidden ? _lastSeen : (X, Y);
+    public override bool IsHidden => HideTime > 0;
+    public override (double X, double Y) SeenAt => IsHidden ? _lastSeen : (X, Y);
 
     public void Hide(double duration)
     {
@@ -212,7 +226,51 @@ public class EnemyTank : Tank
     /// <summary>Hard to see, and nothing can lock on to it.</summary>
     public bool IsCloaked => CloakTime > 0;
 
+    // --- Only in the campaign ---
+
+    /// <summary>The places that it guards, one after the other. Without them it hunts the player.</summary>
+    public IReadOnlyList<(double X, double Y)>? Post { get; set; }
+    public int PostIndex { get; set; }
+
+    /// <summary>How long a guard still remembers that it saw someone, in seconds.</summary>
+    public double AlertTime { get; set; }
+
+    /// <summary>It fights: it hunts the player, or it is a guard that has seen someone.</summary>
+    public bool IsAwake => Carrier?.IsAwake ?? (Post is null || AlertTime > 0);
+
+    /// <summary>It is so far away that nothing about it has to be calculated or drawn.</summary>
+    public bool IsAsleep { get; set; }
+
+    /// <summary>Nothing hurts it until the player has destroyed something else first.</summary>
+    public bool IsProtected { get; set; }
+
+    /// <summary>Shots fly over it: the hull of a mega tank while its turrets are still there.</summary>
+    public bool IsOutOfReach { get; set; }
+
+    /// <summary>The tank that this is a part of, and where it sits on that tank.</summary>
+    public EnemyTank? Carrier { get; init; }
+    public double OffsetX { get; init; }
+    public double OffsetY { get; init; }
+
+    /// <summary>Something can lock on to it, and that makes sense.</summary>
+    public bool IsTarget => IsAlive && !IsCloaked && !IsProtected && !IsOutOfReach;
+
     public override double EffectiveSpeed => base.EffectiveSpeed * (IsCloaked ? 2.2 : 1);
+}
+
+/// <summary>A tank or a truck on the side of the player.</summary>
+public class AllyTank : Tank
+{
+    public AllyKind Kind { get; init; }
+    public override double Radius => Kind == AllyKind.Truck ? 21 : DefaultRadius;
+
+    public double FireTimer { get; set; }
+
+    /// <summary>It never turns aside for a shot, so the enemies aim at where it is going to be.</summary>
+    public override (double X, double Y) SeenAt => (X + 0.7 * VelocityX, Y + 0.7 * VelocityY);
+
+    /// <summary>It takes no part in the battle, because it is locked up or already safe. Nobody shoots at it.</summary>
+    public bool IsPassive { get; set; }
 }
 
 public class Projectile

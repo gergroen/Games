@@ -8,6 +8,8 @@ namespace Games.Services;
 /// </summary>
 public sealed class FrameWriter
 {
+    private static readonly int EnemyKinds = Enum.GetValues<EnemyBehavior>().Length;
+
     private double[] _values = new double[2048];
     private int _length;
 
@@ -20,8 +22,10 @@ public sealed class FrameWriter
         _length = 0;
         Add((int)frame.Phase);
         Add(frame.MapId);
+        Add(frame.Darkness);
         Add(frame.Player);
         AddList(frame.Enemies, Add);
+        AddList(frame.Allies, Add);
         AddList(frame.Shots, shot =>
         {
             Add(shot.X);
@@ -63,6 +67,14 @@ public sealed class FrameWriter
             Add(jet.Y);
             Add(jet.Angle);
         });
+        AddList(frame.Markers, marker =>
+        {
+            Add(marker.X);
+            Add(marker.Y);
+            Add((int)marker.Kind);
+            Add(marker.Radius);
+            Add(marker.IsTracked);
+        });
         AddList(frame.Events, gameEvent =>
         {
             Add((int)gameEvent.Type);
@@ -82,13 +94,21 @@ public sealed class FrameWriter
         Add(tank.Radius);
         Add(tank.Hp);
         Add(tank.MaxHp);
-        Add(tank.Kind is { } enemy ? TankType.All.Count + (int)enemy : (int)tank.OwnKind); // see FrameBridge.GetNames
+        Add(KindOf(tank));
         Add(tank.Boss);
         Add(tank.Shielded);
         Add(tank.Warning);
         Add(tank.Cloaked);
         Add(tank.Stunned);
     }
+
+    /// <summary>The index in the names of all kinds, see <see cref="KindNames"/>.</summary>
+    private static int KindOf(TankView tank) =>
+        tank.Kind is { } enemy ? TankType.All.Count + (int)enemy
+        : tank.Ally is { } ally ? TankType.All.Count + EnemyKinds + (int)ally
+        : (int)tank.OwnKind;
+
+    public static string[] KindNames => [.. Enum.GetNames<TankKind>(), .. Enum.GetNames<EnemyBehavior>(), .. Enum.GetNames<AllyKind>()];
 
     private void AddList<T>(T[] items, Action<T> add)
     {

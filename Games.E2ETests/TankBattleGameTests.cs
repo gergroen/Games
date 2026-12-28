@@ -352,16 +352,16 @@ public class TankBattleGameTests : BaseE2ETest
             && frame.shots.every(s => ['Player', 'Enemy'].includes(s.team) && s.x > 0 && s.y < 2500 && !s.missile && !s.fromAir)
             && frame.powerUps.every(p => /^(Health|Shield|FirePower|Speed|Missiles|Drone|Airstrike)$/.test(p.type) && p.remainingTime > 0 && p.remainingTime <= 30)
             && frame.events.every(e => /^[A-Z][A-Za-z]+$/.test(e.type) && e.x > 0 && e.x < 2500)
-            && frame.drones.length === 0 && frame.jets.length === 0 && frame.mines.length === 0 && frame.strikes.length === 0
+            && frame.darkness === 0 && frame.allies.length === 0 && frame.markers.length === 0 && frame.drones.length === 0 && frame.jets.length === 0 && frame.mines.length === 0 && frame.strikes.length === 0
             """);
     }
 
     [TestMethod]
-    public async Task EveryBossAndAttack_ShouldBeDrawn()
+    public async Task EveryTankAndAttack_ShouldBeDrawn()
     {
         await OpenGame();
 
-        // Bosses only come in later waves, so this draws a frame that has all of them
+        // Bosses only come in later waves and the rest is far away in the campaign, so this draws frames that have all of them
         string empty = await Page.EvaluateAsync<string>("""
             async () => {
                 const { createRenderer } = await import(new URL('js/tanks/renderer.js', document.baseURI).href);
@@ -370,10 +370,11 @@ public class TankBattleGameTests : BaseE2ETest
                 renderer.resize(700, 700);
                 const tank = { id: 1, angle: 0, barrelAngle: 0, radius: 40, hp: 50, maxHp: 50 };
                 const player = { ...tank, x: 350, y: 340, radius: 18, kind: 'Standard' };
-                const none = { phase: 'Playing', player, enemies: [], shots: [], powerUps: [], mines: [], strikes: [], drones: [], jets: [], events: [] };
-                const pixels = () => canvas.getContext('2d').getImageData(200, 100, 300, 300).data;
+                const lists = { enemies: [], allies: [], shots: [], powerUps: [], mines: [], strikes: [], drones: [], jets: [], markers: [], events: [] };
+                const pixels = () => canvas.getContext('2d').getImageData(200, 100, 420, 300).data;
                 for (const world of ['Grassland', 'Night']) {
-                    renderer.setMap({ size: 2500, world, obstacles: [], ground: [] });
+                    const none = { phase: 'Playing', darkness: world === 'Night' ? 1 : 0, player, ...lists };
+                    renderer.setMap({ size: 2500, world, obstacles: [], ground: [], roads: [], places: [] });
                     const check = (name, frame) => {
                         renderer.draw(none, 0);
                         const before = pixels();
@@ -385,6 +386,13 @@ public class TankBattleGameTests : BaseE2ETest
                         check(kind, { enemies: [{ ...tank, x: 350, y: 250, kind, boss: true }] });
                         check(`stunned ${kind}`, { enemies: [{ ...tank, x: 350, y: 250, kind, boss: true, stunned: true, warning: true }] });
                     }
+                    for (const kind of ['Bunker', 'Tower', 'Generator', 'Radar', 'Gate', 'MegaTank', 'MegaTrack', 'MegaTurret']) {
+                        check(kind, { enemies: [{ ...tank, x: 350, y: 250, kind }] });
+                    }
+                    for (const kind of ['Truck', 'Friend']) check(kind, { allies: [{ ...tank, x: 350, y: 250, radius: 18, kind }] });
+                    if (world !== 'Night') check('ring', { markers: [{ x: 350, y: 250, kind: 'Mission', radius: 70, isTracked: false }] });
+                    check('arrow above the goal', { markers: [{ x: 350, y: 250, kind: 'Goal', radius: 0, isTracked: true }] });
+                    check('arrow to the goal', { markers: [{ x: 2400, y: 340, kind: 'Goal', radius: 0, isTracked: true }] });
                     check('strike', { strikes: [{ x: 350, y: 250, radius: 62, progress: 0.9 }] });
                     check('drones', { drones: [{ x: 292, y: 340, angle: 0 }, { x: 408, y: 340, angle: 1 }] });
                 }

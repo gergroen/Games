@@ -1,7 +1,7 @@
 {
   "name": "Tank Battle",
   "short_name": "Tank Battle",
-  "description": "Survive wave after wave of enemy tanks",
+  "description": "Survive wave after wave of enemy tanks, or free a whole country in the campaign",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

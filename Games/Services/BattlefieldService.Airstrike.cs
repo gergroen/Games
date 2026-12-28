@@ -120,7 +120,7 @@ public partial class BattlefieldService
     }
 
     private IEnumerable<EnemyTank> InFrontOf(Jet jet, double range, double angle) => Enemies.Where(e =>
-        e.IsAlive && !e.IsCloaked && DistanceSquared(jet, e) < range * range
+        e.IsTarget && DistanceSquared(jet, e) < range * range
         && Math.Abs(EnemyAi.AngleDifference(jet.Angle, Math.Atan2(e.Y - jet.Y, e.X - jet.X))) < angle);
 
     private static double DistanceSquared(Jet jet, EnemyTank enemy) =>

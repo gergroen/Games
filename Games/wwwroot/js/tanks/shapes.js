@@ -1,4 +1,6 @@
 // The shapes of tanks, missiles, mines, the drone and the jets. They are drawn around the origin and point to the right.
+import { circle, roundedRect, star, turned } from './canvas.js';
+import { STRONGHOLDS } from './strongholds.js';
 
 // Every tank of the player is green, so it is always clear which one is yours
 const OWN_COLORS = { hull: '#4f9d3a', turret: '#6cc04f' };
@@ -10,6 +12,7 @@ const TANK_COLORS = {
   Carrier: OWN_COLORS,
   Mortar: OWN_COLORS,
   Ghost: { hull: '#2c5f3c', turret: '#4a9560' },
+  Friend: { hull: '#6d9b58', turret: '#a5cd8b' },
   Aggressive: { hull: '#b5382f', turret: '#dd5a4c' },
   Shy: { hull: '#a8862a', turret: '#d0ab42' },
   Circler: { hull: '#7a45a8', turret: '#9d68cc' },
@@ -27,6 +30,10 @@ const TANK_COLORS = {
 
 /** Draws a tank with the size of a normal one; the caller scales it to the real size. */
 export function drawTankShape(ctx, tank, time) {
+  if (tank.kind in STRONGHOLDS) {
+    STRONGHOLDS[tank.kind](ctx, tank, time);
+    return;
+  }
   const colors = TANK_COLORS[tank.kind];
   ctx.save();
   ctx.rotate(tank.angle);
@@ -39,6 +46,10 @@ export function drawTankShape(ctx, tank, time) {
   ctx.rotate(tank.barrelAngle);
   drawTurret(ctx, colors, tank.kind);
   ctx.restore();
+  if (tank.kind === 'Friend') {
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    turned(ctx, tank.barrelAngle, () => star(ctx, 0, 0, 5.5));
+  }
 }
 
 /** What makes a kind of tank look different; drawn on the hull. */
@@ -399,18 +410,6 @@ export function drawTankPicture(canvas) {
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.scale(canvas.width / 60, canvas.width / 60);
   drawTankShape(ctx, { kind: canvas.dataset.tank, x: 0, y: 0, angle: -Math.PI / 4, barrelAngle: -Math.PI / 4 }, 0);
-}
-
-export function circle(ctx, x, y, radius) {
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function roundedRect(ctx, x, y, width, height, radius) {
-  ctx.beginPath();
-  ctx.roundRect(x, y, width, height, radius);
-  ctx.fill();
 }
 
 function triangle(ctx, x1, y1, x2, y2, x3, y3) {
