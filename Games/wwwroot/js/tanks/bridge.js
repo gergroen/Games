@@ -4,7 +4,8 @@
 export async function connect() {
   const { getAssemblyExports } = globalThis.getDotnetRuntime(0);
   const { FrameBridge } = (await getAssemblyExports('Games.dll')).Games.Pages;
-  const [phases, kinds, teams, powerUps, events] = ['phases', 'kinds', 'teams', 'powerUps', 'events'].map(list => FrameBridge.GetNames(list));
+  const [phases, kinds, teams, powerUps, markers, events] =
+    ['phases', 'kinds', 'teams', 'powerUps', 'markers', 'events'].map(list => FrameBridge.GetNames(list));
 
   let buffer = FrameBridge.GetBuffer();
   let values = null;
@@ -23,14 +24,17 @@ export async function connect() {
   const readFrame = () => ({
     phase: phases[number()],
     mapId: number(),
+    darkness: number(),
     player: readTank(),
     enemies: list(readTank),
+    allies: list(readTank),
     shots: list(() => ({ x: number(), y: number(), angle: number(), team: teams[number()], missile: flag(), fromAir: flag() })),
     powerUps: list(() => ({ x: number(), y: number(), type: powerUps[number()], remainingTime: number() })),
     mines: list(() => ({ x: number(), y: number(), armed: flag() })),
     strikes: list(() => ({ x: number(), y: number(), radius: number(), progress: number() })),
     drones: list(readFlyer),
     jets: list(readFlyer),
+    markers: list(() => ({ x: number(), y: number(), kind: markers[number()], radius: number(), isTracked: flag() })),
     events: list(() => ({ type: events[number()], x: number(), y: number() }))
   });
 

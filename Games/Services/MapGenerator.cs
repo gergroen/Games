@@ -43,6 +43,60 @@ public static class MapGenerator
         return new ObstacleMap(size, obstacles, world, ground);
     }
 
+    /// <summary>Fills a square part of the world of the campaign with the sites that belong there.</summary>
+    /// <param name="keepFree">Circles in which nothing may come, such as on the roads.</param>
+    public static void Fill(
+        Random random, double worldSize, double left, double top, double size, Regions regions,
+        List<Obstacle> obstacles, List<GroundPatch> ground, IReadOnlyList<(Point Center, double Radius)> keepFree)
+    {
+        // Only what is nearby can be in the way, which saves a lot of time
+        const double margin = 600;
+        var area = new Box(left - margin, top - margin, size + 2 * margin, size + 2 * margin);
+        var near = obstacles.Where(o => area.IsNear(Box.Of(o), 0)).ToList();
+        var nearGround = ground.Where(g => area.IsNear(Box.Of(g), 0)).ToList();
+        var free = keepFree.Where(f => area.IsNear(f.Center.X, f.Center.Y, f.Radius)).ToArray();
+        var bounds = new Box(EdgeMargin, EdgeMargin, worldSize - 2 * EdgeMargin, worldSize - 2 * EdgeMargin);
+        var world = regions.At(left + size / 2, top + size / 2);
+
+        foreach (var (min, max, build) in Ingredients(world))
+        {
+            for (int count = random.Next(min, max + 1); count > 0; count--)
+            {
+                var site = Turn(build(random), random.Next(4));
+                Box[] boxes = [.. site.Obstacles.Select(Box.Of), .. site.Ground.Select(Box.Of)];
+                double reach = boxes.Max(b => Math.Max(Math.Max(-b.X, b.X + b.Width), Math.Max(-b.Y, b.Y + b.Height)));
+                var inReach = Array.FindAll(free, f => new Box(left, top, size, size).IsNear(f.Center.X, f.Center.Y, f.Radius + reach * 1.5));
+                for (int attempt = 0; attempt < Attempts; attempt++)
+                {
+                    double x = Between(random, left, left + size), y = Between(random, top, top + size);
+                    if (regions.At(x, y) != world || !IsAllowed(boxes, x, y, bounds, inReach)) continue;
+                    var moved = Move(site, x, y);
+                    if (!HasRoom(moved, near, nearGround)) continue;
+                    obstacles.AddRange(moved.Obstacles);
+                    near.AddRange(moved.Obstacles);
+                    ground.AddRange(moved.Ground);
+                    nearGround.AddRange(moved.Ground);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Most attempts end here, so this makes no objects: that takes long in WebAssembly.</summary>
+    private static bool IsAllowed(Box[] boxes, double x, double y, Box bounds, (Point Center, double Radius)[] keepFree)
+    {
+        foreach (var box in boxes)
+        {
+            var moved = box with { X = box.X + x, Y = box.Y + y };
+            if (!bounds.Contains(moved)) return false;
+            foreach (var (center, radius) in keepFree)
+            {
+                if (moved.IsNear(center.X, center.Y, radius)) return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>The biggest sites come first; the small ones fill the space that is left.</summary>
     private static Ingredient[] Ingredients(World world) => world switch
     {
@@ -206,13 +260,27 @@ public static class MapGenerator
         {
             var box = Box.Of(obstacle);
             if (!world.Contains(box) || box.IsNear(size / 2, size / 2, ClearCenterRadius)) return false;
+        }
+        foreach (var patch in site.Ground)
+        {
+            var box = Box.Of(patch);
+            if (!world.Contains(box) || box.IsNear(size / 2, size / 2, ClearCenterGround)) return false;
+        }
+        return HasRoom(site, obstacles, ground);
+    }
+
+    /// <summary>True when nothing that is already there is too close.</summary>
+    private static bool HasRoom(Site site, List<Obstacle> obstacles, List<GroundPatch> ground)
+    {
+        foreach (var obstacle in site.Obstacles)
+        {
+            var box = Box.Of(obstacle);
             if (obstacles.Exists(other => box.IsNear(Box.Of(other), MinGap))) return false;
             if (ground.Exists(other => box.IsNear(Box.Of(other), GroundGap))) return false;
         }
         foreach (var patch in site.Ground)
         {
             var box = Box.Of(patch);
-            if (!world.Contains(box) || box.IsNear(size / 2, size / 2, ClearCenterGround)) return false;
             if (obstacles.Exists(other => box.IsNear(Box.Of(other), GroundGap))) return false;
             if (ground.Exists(other => box.IsNear(Box.Of(other), GroundGap))) return false;
         }

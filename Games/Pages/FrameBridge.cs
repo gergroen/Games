@@ -32,9 +32,10 @@ public static partial class FrameBridge
     internal static string[] GetNames(string list) => list switch
     {
         "phases" => Enum.GetNames<GamePhase>(),
-        "kinds" => [.. Enum.GetNames<TankKind>(), .. Enum.GetNames<EnemyBehavior>()],
+        "kinds" => FrameWriter.KindNames,
         "teams" => Enum.GetNames<Team>(),
         "powerUps" => Enum.GetNames<PowerUpType>(),
+        "markers" => Enum.GetNames<MarkerKind>(),
         "events" => Enum.GetNames<GameEventType>(),
         _ => throw new ArgumentOutOfRangeException(nameof(list), list, null)
     };

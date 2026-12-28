@@ -125,7 +125,7 @@ public partial class BattlefieldService
         {
             double dx = enemy.X - Player.X, dy = enemy.Y - Player.Y;
             double distance = Math.Sqrt(dx * dx + dy * dy);
-            if (distance > range || enemy.IsCloaked) continue;
+            if (distance > range || !enemy.IsTarget) continue;
 
             double offAim = Math.Abs(EnemyAi.AngleDifference(Player.BarrelAngle, Math.Atan2(dy, dx)));
             double score = distance + 400 * offAim + (Map.HasLineOfSight(Player.X, Player.Y, enemy.X, enemy.Y) ? 0 : 600);
@@ -199,8 +199,11 @@ public partial class BattlefieldService
             var enemy = Enemies[i];
             if (!enemy.IsAlive) continue;
 
+            var target = ChooseTarget(enemy);
+            if (Campaign is not null && IsOnGuard(enemy, target, dt)) continue;
+
             bool wasWarning = enemy.IsWarning, wasStunned = enemy.StunTime > 0, wasCloaked = enemy.IsCloaked;
-            switch (EnemyAi.Update(enemy, Player, Map, _random, dt))
+            switch (EnemyAi.Update(enemy, target, Map, _random, dt))
             {
                 case EnemyAction.Fire:
                     var shell = Fire(enemy, Team.Enemy, enemy.BarrelAngle + (_random.NextDouble() - 0.5) * 0.14, enemy.Type.ShotDamage);
@@ -225,6 +228,32 @@ public partial class BattlefieldService
             if (enemy.IsCloaked != wasCloaked) AddEvent(GameEventType.Cloak, enemy.X, enemy.Y);
             if (enemy.ChargeTime > 0) RamPlayer(enemy);
         }
+        foreach (var part in Enemies) if (part.Carrier is not null) MoveWithCarrier(part);
+    }
+
+    /// <summary>The nearest one it can see, but rather the player than an ally.</summary>
+    private Tank ChooseTarget(EnemyTank enemy)
+    {
+        if (Allies.Count == 0) return Player;
+        Tank best = Player;
+        double bestDistance = Player.IsAlive ? 0.8 * Distance(enemy, Player) : double.MaxValue;
+        foreach (var ally in Allies)
+        {
+            double distance = Distance(enemy, ally);
+            if (!ally.IsAlive || ally.IsPassive || distance >= bestDistance) continue;
+            best = ally;
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    private static void MoveWithCarrier(EnemyTank part)
+    {
+        var carrier = part.Carrier!;
+        double cos = Math.Cos(carrier.Angle), sin = Math.Sin(carrier.Angle);
+        part.X = carrier.X + part.OffsetX * cos - part.OffsetY * sin;
+        part.Y = carrier.Y + part.OffsetX * sin + part.OffsetY * cos;
+        part.Angle = carrier.Angle;
     }
 
     private void LayMine(double x, double y)
@@ -236,7 +265,7 @@ public partial class BattlefieldService
 
     private void FireBossMissiles(EnemyTank boss)
     {
-        int count = Math.Min(2 + Wave / Waves.BossInterval, 5);
+        int count = Math.Min(2 + Threat / Waves.BossInterval, 5);
         for (int i = 0; i < count; i++)
         {
             var missile = Fire(boss, Team.Enemy, boss.BarrelAngle + (i - (count - 1) / 2.0) * 0.6, BossMissileDamage);
@@ -262,7 +291,8 @@ public partial class BattlefieldService
         {
             // Beside the boss, unless something is in the way
             double angle = boss.BarrelAngle + (i == 0 ? 1 : -1) * Math.PI / 2;
-            double x = boss.X + Math.Cos(angle) * 75, y = boss.Y + Math.Sin(angle) * 75;
+            double distance = boss.Radius + 35;
+            double x = boss.X + Math.Cos(angle) * distance, y = boss.Y + Math.Sin(angle) * distance;
             if (!Map.IsFree(x, y, Tank.DefaultRadius)) (x, y) = FindFreeSpot(350, 700, 60);
             AddEnemy(i == 0 ? EnemyBehavior.Kamikaze : EnemyBehavior.Aggressive, x, y);
             AddEvent(GameEventType.Reinforcement, x, y);
@@ -330,19 +360,40 @@ public partial class BattlefieldService
             AddEvent(GameEventType.Explosion, strike.X, strike.Y);
             BlastEnemies(strike.X, strike.Y, StrikeRadius, Enemies.Find(e => e.Type.IsBoss));
             if (IsNear(strike.X, strike.Y, Player.X, Player.Y, StrikeRadius)) DamagePlayer(StrikeDamage, strike.X, strike.Y);
+            foreach (var ally in Allies) if (IsNear(strike.X, strike.Y, ally.X, ally.Y, StrikeRadius)) DamageAlly(ally, StrikeDamage);
         }
         Strikes.RemoveAll(s => s.Age >= s.Delay);
     }
+
+    /// <summary>More than the size of the two biggest enemies together.</summary>
+    private const double MaxTouchDistance = 170;
 
     private void SeparateTanks()
     {
         for (int i = 0; i < Enemies.Count; i++)
         {
-            RamEnemy(Enemies[i]);
-            Separate(Player, Enemies[i]);
-            for (int j = i + 1; j < Enemies.Count; j++) Separate(Enemies[i], Enemies[j]);
+            var enemy = Enemies[i];
+            if (enemy.IsAsleep || enemy.Carrier is not null) continue;
+            RamEnemy(enemy);
+            if (Player.IsAlive) Separate(Player, enemy);
+            foreach (var ally in Allies) Separate(ally, enemy);
+            double x = enemy.X;
+            for (int j = i + 1; j < Enemies.Count; j++)
+            {
+                // Most of them are far apart, so this looks at that first: the campaign has hundreds of pairs
+                var other = Enemies[j];
+                if (Math.Abs(other.X - x) < MaxTouchDistance && !other.IsAsleep && other.Carrier is null) Separate(enemy, other);
+            }
+        }
+        for (int i = 0; i < Allies.Count; i++)
+        {
+            if (Player.IsAlive) Separate(Player, Allies[i]);
+            for (int j = i + 1; j < Allies.Count; j++) Separate(Allies[i], Allies[j]);
         }
     }
+
+    /// <summary>A building stays where it is, and a truck stays on its road.</summary>
+    private static bool IsFixed(Tank tank) => tank is EnemyTank { Type.IsBuilding: true } or AllyTank { Kind: AllyKind.Truck };
 
     /// <summary>A tank with a blade damages an enemy that it drives into.</summary>
     private void RamEnemy(EnemyTank enemy)
@@ -361,12 +412,15 @@ public partial class BattlefieldService
     {
         double minDistance = a.Radius + b.Radius + 2;
         double dx = b.X - a.X, dy = b.Y - a.Y;
+        if (Math.Abs(dx) >= minDistance || Math.Abs(dy) >= minDistance) return;
         double distance = Math.Sqrt(dx * dx + dy * dy);
         if (distance >= minDistance) return;
         if (distance < 0.01) (dx, dy, distance) = (1, 0, 1);
 
         // The bigger tank gives way less
         double push = minDistance - distance, share = b.Radius / (a.Radius + b.Radius);
+        if (IsFixed(a)) (share, push) = (0, IsFixed(b) ? 0 : push);
+        else if (IsFixed(b)) share = 1;
         Map.Move(a, -dx / distance * push * share, -dy / distance * push * share);
         Map.Move(b, dx / distance * push * (1 - share), dy / distance * push * (1 - share));
     }
@@ -429,7 +483,7 @@ public partial class BattlefieldService
     {
         if (missile.OwnerTeam == Team.Player && missile.Target is not { IsAlive: true })
         {
-            missile.Target = Enemies.Where(e => e.IsAlive)
+            missile.Target = Enemies.Where(e => e.IsAlive && !e.IsProtected && !e.IsOutOfReach)
                 .MinBy(e => Math.Pow(e.X - missile.X, 2) + Math.Pow(e.Y - missile.Y, 2));
         }
         if (missile.Target is not { } target || target == Player && Player.IsHidden) return;
@@ -451,6 +505,7 @@ public partial class BattlefieldService
             if (projectile.OwnerTeam == Team.Enemy)
             {
                 HitPlayer(projectile);
+                if (!projectile.IsSpent) HitAlly(projectile);
             }
             else
             {
@@ -480,16 +535,29 @@ public partial class BattlefieldService
         DamagePlayer(projectile.Damage, projectile.X, projectile.Y);
     }
 
+    private void HitAlly(Projectile projectile)
+    {
+        foreach (var ally in Allies)
+        {
+            if (!ally.IsAlive || ally.IsPassive || !IsNear(projectile.X, projectile.Y, ally.X, ally.Y, ally.Radius + HitMargin)) continue;
+            projectile.IsSpent = true;
+            AddEvent(projectile.IsMissile ? GameEventType.Explosion : GameEventType.Hit, projectile.X, projectile.Y);
+            DamageAlly(ally, projectile.Damage);
+            return;
+        }
+    }
+
     private void HitEnemy(Projectile projectile)
     {
         double margin = projectile.IsMissile || projectile.IsFromAir ? MissileHitMargin : HitMargin;
         foreach (var enemy in Enemies)
         {
-            if (!enemy.IsAlive || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, enemy.Radius + margin)) continue;
+            if (!enemy.IsAlive || enemy.IsOutOfReach || !IsNear(projectile.X, projectile.Y, enemy.X, enemy.Y, enemy.Radius + margin)) continue;
 
             projectile.IsSpent = true;
             if (projectile.IsMissile)
             {
+                if (enemy.IsProtected) AddEvent(GameEventType.ArmorHit, projectile.X, projectile.Y);
                 ExplodeMissile(projectile, enemy);
             }
             else if (IsStoppedByArmor(projectile, enemy))
@@ -507,8 +575,8 @@ public partial class BattlefieldService
         }
     }
 
-    /// <summary>A heavy tank is only vulnerable from behind and from above; a missile goes through its armor.</summary>
-    private static bool IsStoppedByArmor(Projectile projectile, EnemyTank enemy) =>
+    /// <summary>A heavy tank is only vulnerable from behind and from above; a missile goes through its armor. Nothing goes through a protection.</summary>
+    private static bool IsStoppedByArmor(Projectile projectile, EnemyTank enemy) => enemy.IsProtected ||
         enemy.Behavior == EnemyBehavior.Heavy && !projectile.IsFromAir && Math.Abs(EnemyAi.AngleDifference(projectile.Angle, enemy.Angle)) > BackArmorAngle;
 
     // --- Mines ---
@@ -538,7 +606,7 @@ public partial class BattlefieldService
         mine.IsSpent = true;
         AddEvent(GameEventType.Explosion, mine.X, mine.Y);
         BlastEnemies(mine.X, mine.Y, MineBlastRadius, null);
-        BlastPlayer(mine.X, mine.Y, MineBlastRadius, MineDamage);
+        BlastFriends(mine.X, mine.Y, MineBlastRadius, MineDamage);
     }
 
     // --- Explosions and damage ---
@@ -564,32 +632,41 @@ public partial class BattlefieldService
     {
         AddEvent(GameEventType.Explosion, kamikaze.X, kamikaze.Y);
         BlastEnemies(kamikaze.X, kamikaze.Y, KamikazeBlastRadius, kamikaze);
-        BlastPlayer(kamikaze.X, kamikaze.Y, KamikazeBlastRadius, KamikazeDamage);
+        BlastFriends(kamikaze.X, kamikaze.Y, KamikazeBlastRadius, KamikazeDamage);
     }
 
     private void BlastEnemies(double x, double y, double radius, EnemyTank? except, int damage = BlastDamage)
     {
         foreach (var enemy in Enemies)
         {
-            if (!enemy.IsAlive || enemy == except) continue;
+            if (!enemy.IsAlive || enemy.IsProtected || enemy.IsOutOfReach || enemy == except) continue;
             double reach = radius + enemy.Radius - Tank.DefaultRadius;
             if (IsNear(x, y, enemy.X, enemy.Y, reach) && Map.HasLineOfSight(x, y, enemy.X, enemy.Y)) DamageEnemy(enemy, damage);
         }
     }
 
-    private void BlastPlayer(double x, double y, double radius, int damage)
+    private void BlastFriends(double x, double y, double radius, int damage)
     {
         if (IsNear(x, y, Player.X, Player.Y, radius) && Map.HasLineOfSight(x, y, Player.X, Player.Y)) DamagePlayer(damage, x, y);
+        foreach (var ally in Allies)
+        {
+            if (IsNear(x, y, ally.X, ally.Y, radius) && Map.HasLineOfSight(x, y, ally.X, ally.Y)) DamageAlly(ally, damage);
+        }
     }
 
     private void DamagePlayer(int damage, double x, double y)
     {
         if (!Player.IsAlive) return;
-        Player.Hp = Math.Max(0, Player.Hp - Player.DamageTaken((int)Math.Round(damage * Waves.DamageFactor(Wave))));
+        Player.Hp = Math.Max(0, Player.Hp - Player.DamageTaken(WithThreat(damage)));
         AddEvent(GameEventType.PlayerHit, x, y);
         if (Player.IsAlive)
         {
             HidePlayer();
+            return;
+        }
+        if (Mode == GameMode.Campaign)
+        {
+            LoseTank();
             return;
         }
 
@@ -597,6 +674,15 @@ public partial class BattlefieldService
         (Banner, BannerHint) = ("", "");
         AddEvent(GameEventType.GameOver, Player.X, Player.Y);
     }
+
+    private void DamageAlly(AllyTank ally, int damage)
+    {
+        if (!ally.IsAlive || ally.IsPassive) return;
+        ally.Hp = Math.Max(0, ally.Hp - WithThreat(damage));
+        if (!ally.IsAlive) AddEvent(GameEventType.Kill, ally.X, ally.Y);
+    }
+
+    private int WithThreat(int damage) => (int)Math.Round(damage * Waves.DamageFactor(Threat));
 
     /// <summary>A ghost disappears after a hit, but not again right away.</summary>
     private void HidePlayer()
@@ -609,24 +695,26 @@ public partial class BattlefieldService
 
     private void DamageEnemy(EnemyTank enemy, int damage)
     {
+        if (enemy.IsProtected) return;
+        enemy.AlertTime = GuardMemory;
         enemy.Hp = Math.Max(0, enemy.Hp - damage);
         if (enemy.IsAlive) return;
 
         bool isBoss = enemy.Type.IsBoss;
         AddEvent(isBoss ? GameEventType.BossKill : GameEventType.Kill, enemy.X, enemy.Y);
-        Score += (50 + 10 * Wave) * enemy.Type.ScoreFactor + (isBoss ? BossScore : 0);
+        Score += (50 + 10 * Threat) * enemy.Type.ScoreFactor + (isBoss ? BossScore : 0);
         if (Player.IsAlive) HealPlayer(RepairPerKill * Player.UpgradeLevel(UpgradeType.RepairCrew));
         AddXp(isBoss ? BossXp : KillXp);
 
-        if (isBoss) DestroyHelpers();
+        if (isBoss && Mode == GameMode.Survival) DestroyHelpers(Enemies);
         else if (_random.NextDouble() < PowerUpDropChance) AddPowerUp(enemy.X, enemy.Y);
         if (enemy.Behavior == EnemyBehavior.Kamikaze) ExplodeKamikaze(enemy);
     }
 
-    /// <summary>The wave ends with the boss: whoever is left goes down with it, without a score.</summary>
-    private void DestroyHelpers()
+    /// <summary>A wave ends with the boss: whoever is left goes down with it, without a score.</summary>
+    internal void DestroyHelpers(IEnumerable<EnemyTank> helpers)
     {
-        foreach (var helper in Enemies.Where(e => e.IsAlive))
+        foreach (var helper in helpers.Where(e => e.IsAlive))
         {
             helper.Hp = 0;
             AddEvent(GameEventType.Kill, helper.X, helper.Y);
@@ -638,5 +726,6 @@ public partial class BattlefieldService
         Projectiles.RemoveAll(p => p.IsSpent);
         Mines.RemoveAll(m => m.IsSpent);
         Enemies.RemoveAll(e => !e.IsAlive);
+        Allies.RemoveAll(a => !a.IsAlive);
     }
 }

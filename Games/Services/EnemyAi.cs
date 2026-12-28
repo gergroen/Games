@@ -10,6 +10,8 @@ public static class EnemyAi
     private const double SteerInterval = 0.1; // looking for a free direction is expensive on a phone
     private const double DetonationDistance = 46;
     private const double MineInterval = 2.6;
+    private const double PostRadius = 45; // close enough to its post
+    private const double PatrolPace = 0.55; // of its full speed
 
     /// <summary>
     /// The distance from which a tank opens fire. All of these are smaller than half the visible
@@ -18,20 +20,22 @@ public static class EnemyAi
     public static double EngagementRange(EnemyBehavior behavior) => behavior switch
     {
         EnemyBehavior.Sniper or EnemyBehavior.Commander or EnemyBehavior.Bulldozer or EnemyBehavior.Howitzer or EnemyBehavior.Phantom => 330,
-        EnemyBehavior.Shy => 300,
+        EnemyBehavior.MegaTank or EnemyBehavior.MegaTurret or EnemyBehavior.Bunker => 335,
+        EnemyBehavior.Shy or EnemyBehavior.Tower => 300,
         EnemyBehavior.Aggressive => 250,
         EnemyBehavior.Flanker => 250,
         _ => 230
     };
 
     /// <summary>Updates the enemy and returns what it does.</summary>
-    public static EnemyAction Update(EnemyTank enemy, PlayerTank player, ObstacleMap map, Random random, double dt)
+    /// <param name="target">Who it is after: the player or one of the allies.</param>
+    public static EnemyAction Update(EnemyTank enemy, Tank target, ObstacleMap map, Random random, double dt)
     {
-        var (playerX, playerY) = player.SeenAt;
-        double dx = playerX - enemy.X, dy = playerY - enemy.Y;
+        var (targetX, targetY) = target.SeenAt;
+        double dx = targetX - enemy.X, dy = targetY - enemy.Y;
         double distance = Math.Sqrt(dx * dx + dy * dy);
-        double toPlayer = Math.Atan2(dy, dx);
-        bool seesPlayer = !player.IsHidden && map.HasLineOfSight(enemy.X, enemy.Y, playerX, playerY);
+        double toTarget = Math.Atan2(dy, dx);
+        bool seesTarget = !target.IsHidden && map.HasLineOfSight(enemy.X, enemy.Y, targetX, targetY);
 
         enemy.WanderTimer -= dt;
         if (enemy.WanderTimer <= 0)
@@ -40,27 +44,29 @@ public static class EnemyAi
             enemy.WanderTimer = 0.8 + random.NextDouble() * 1.2;
         }
 
-        if (!enemy.Type.IsBoss || !BossAi.TryMove(enemy, toPlayer, map, dt))
+        bool canDrive = !enemy.Type.IsBuilding && enemy.Carrier is null && !(enemy.Behavior == EnemyBehavior.MegaTank && enemy.Speed == 0);
+        if (canDrive && (!enemy.Type.IsBoss || !BossAi.TryMove(enemy, toTarget, map, dt)))
         {
-            // Without a view it goes to where the player is, or was before hiding, and waits there
-            bool hasArrived = player.IsHidden && distance < LookAhead;
-            var (moveX, moveY) = seesPlayer ? ChooseMove(enemy, distance, toPlayer) : hasArrived ? (0, 0) : Direction(toPlayer);
+            // Without a view it goes to where the target is, or was before hiding, and waits there
+            bool hasArrived = target.IsHidden && distance < LookAhead;
+            var (moveX, moveY) = seesTarget ? ChooseMove(enemy, distance, toTarget) : hasArrived ? (0, 0) : Direction(toTarget);
             Drive(enemy, moveX, moveY, map, dt);
         }
 
-        double barrelTarget = seesPlayer ? toPlayer : enemy.Angle;
+        double barrelTarget = seesTarget ? toTarget : enemy.Angle;
         enemy.BarrelAngle = RotateTowards(enemy.BarrelAngle, barrelTarget, enemy.Type.BarrelTurnSpeed * dt);
+        if (enemy.Type.IsUnarmed) return EnemyAction.None;
 
-        bool inRange = seesPlayer && distance <= EngagementRange(enemy.Behavior);
-        bool canHit = inRange && Math.Abs(AngleDifference(enemy.BarrelAngle, toPlayer)) < AimTolerance;
+        bool inRange = seesTarget && distance <= EngagementRange(enemy.Behavior);
+        bool canHit = inRange && Math.Abs(AngleDifference(enemy.BarrelAngle, toTarget)) < AimTolerance;
         if (enemy.Type.IsBoss) return BossAi.Update(enemy, inRange, canHit, dt);
         switch (enemy.Behavior)
         {
             case EnemyBehavior.Kamikaze:
-                return distance < DetonationDistance ? EnemyAction.Detonate : EnemyAction.None;
+                return distance < DetonationDistance + target.Radius - Tank.DefaultRadius ? EnemyAction.Detonate : EnemyAction.None;
             case EnemyBehavior.MineLayer:
                 enemy.AttackTimer -= dt;
-                if (enemy.AttackTimer > 0 || !seesPlayer || distance > 400) return EnemyAction.None;
+                if (enemy.AttackTimer > 0 || !seesTarget || distance > 400) return EnemyAction.None;
                 enemy.AttackTimer = MineInterval;
                 return EnemyAction.LayMine;
         }
@@ -75,10 +81,32 @@ public static class EnemyAi
         return EnemyAction.Fire;
     }
 
-    private static (double X, double Y) ChooseMove(EnemyTank enemy, double distance, double toPlayer)
+    /// <summary>
+    /// Lets a guard that sees nobody drive along its posts, and lets a building look around. With only one post it stays there.
+    /// </summary>
+    public static void Guard(EnemyTank enemy, ObstacleMap map, double dt)
     {
-        var forward = Direction(toPlayer);
-        var sideways = Direction(toPlayer + enemy.Side * Math.PI / 2);
+        if (enemy.Type.IsBuilding)
+        {
+            enemy.BarrelAngle += 0.4 * enemy.Side * dt;
+            return;
+        }
+
+        var (x, y) = enemy.Post![enemy.PostIndex % enemy.Post.Count];
+        double dx = x - enemy.X, dy = y - enemy.Y, distance = Math.Sqrt(dx * dx + dy * dy);
+        bool hasArrived = distance < PostRadius;
+        if (hasArrived && enemy.Post.Count > 1) enemy.PostIndex++;
+        else if (hasArrived && Math.Abs(enemy.VelocityX) + Math.Abs(enemy.VelocityY) < 1
+            && Math.Abs(AngleDifference(enemy.BarrelAngle, enemy.Angle)) < 0.01) return; // it stands still, as most guards do
+        var (moveX, moveY) = hasArrived ? (0, 0) : Scale((dx / distance, dy / distance), PatrolPace);
+        Drive(enemy, moveX, moveY, map, dt);
+        enemy.BarrelAngle = RotateTowards(enemy.BarrelAngle, enemy.Angle, enemy.Type.BarrelTurnSpeed * dt);
+    }
+
+    private static (double X, double Y) ChooseMove(EnemyTank enemy, double distance, double toTarget)
+    {
+        var forward = Direction(toTarget);
+        var sideways = Direction(toTarget + enemy.Side * Math.PI / 2);
         var back = (X: -forward.X, Y: -forward.Y);
 
         switch (enemy.Behavior)
@@ -92,6 +120,8 @@ public static class EnemyAi
                 return forward;
             case EnemyBehavior.Heavy:
                 return distance > 170 ? forward : (0, 0);
+            case EnemyBehavior.MegaTank:
+                return distance > 260 ? forward : (0, 0);
             case EnemyBehavior.Commander:
                 return distance > 210 ? forward : Scale(sideways, 0.6);
             case EnemyBehavior.Bulldozer:
@@ -117,6 +147,7 @@ public static class EnemyAi
         }
     }
 
+    /// <summary>Drives in the direction of the move, around whatever is in the way. Its length is the share of the full speed.</summary>
     private static void Drive(EnemyTank enemy, double moveX, double moveY, ObstacleMap map, double dt)
     {
         double magnitude = Math.Sqrt(moveX * moveX + moveY * moveY);
@@ -134,7 +165,7 @@ public static class EnemyAi
         if (enemy.SteerTimer <= 0)
         {
             enemy.SteerTimer = SteerInterval;
-            enemy.Heading = FindClearHeading(enemy, Math.Atan2(moveY, moveX), map);
+            enemy.Heading = FindClearHeading(enemy, enemy.Side, Math.Atan2(moveY, moveX), map);
         }
 
         double speed = enemy.EffectiveSpeed * Math.Min(1, magnitude);
@@ -166,26 +197,26 @@ public static class EnemyAi
     /// Returns the direction closest to the wanted one that is not blocked. The preferred side is tried
     /// completely before the other one; otherwise a tank would keep turning around in front of a long wall.
     /// </summary>
-    private static double? FindClearHeading(EnemyTank enemy, double wanted, ObstacleMap map)
+    public static double? FindClearHeading(Tank tank, int preferredSide, double wanted, ObstacleMap map)
     {
-        if (IsClear(enemy, wanted, map)) return wanted;
-        for (int side = enemy.Side, i = 0; i < 2; side = -side, i++)
+        if (IsClear(tank, wanted, map)) return wanted;
+        for (int side = preferredSide, i = 0; i < 2; side = -side, i++)
         {
             for (int degrees = 20; degrees <= 160; degrees += 20)
             {
                 double angle = wanted + side * degrees * Math.PI / 180;
-                if (IsClear(enemy, angle, map)) return angle;
+                if (IsClear(tank, angle, map)) return angle;
             }
         }
         return null;
     }
 
-    private static bool IsClear(EnemyTank enemy, double angle, ObstacleMap map)
+    private static bool IsClear(Tank tank, double angle, ObstacleMap map)
     {
         var (x, y) = Direction(angle);
         for (double distance = LookAhead / 3; distance <= LookAhead; distance += LookAhead / 3)
         {
-            if (!map.IsFree(enemy.X + x * distance, enemy.Y + y * distance, enemy.Radius)) return false;
+            if (!map.IsFree(tank.X + x * distance, tank.Y + y * distance, tank.Radius)) return false;
         }
         return true;
     }

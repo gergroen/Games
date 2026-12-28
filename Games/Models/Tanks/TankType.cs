@@ -43,9 +43,9 @@ public sealed record TankType(TankKind Kind, string Name, string Description, in
     [
         new(TankKind.Standard, "Standard", "Good at everything"),
         new(TankKind.Scout, "Scout", "25% faster and smaller, but 25% less health", Level: 5) { Radius = 15, SpeedFactor = 1.25, HpFactor = 0.75 },
-        new(TankKind.Launcher, "Launcher", "Two extra missiles, and one more every wave, but a 20% weaker gun", Wave: 6) { ExtraMissiles = 2, MissilesPerWave = 1, DamageFactor = 0.8 },
+        new(TankKind.Launcher, "Launcher", "Two extra missiles, and one more every wave or mission, but a 20% weaker gun", Wave: 6) { ExtraMissiles = 2, MissilesPerWave = 1, DamageFactor = 0.8 },
         new(TankKind.Bastion, "Bastion", "30% more health and it rams enemies, but 20% slower", Wave: 11) { Radius = 22, HpFactor = 1.3, SpeedFactor = 0.8, RamDamage = 25 },
-        new(TankKind.Carrier, "Carrier", "Starts every wave with a drone, but has a 40% weaker gun", Level: 15) { BringsDrone = true, DamageFactor = 0.6 },
+        new(TankKind.Carrier, "Carrier", "Starts every wave or mission with a drone, but has a 40% weaker gun", Level: 15) { BringsDrone = true, DamageFactor = 0.6 },
         new(TankKind.Mortar, "Mortar", "Its shells explode, but it fires half as often", Wave: 21) { BlastRadius = 65, DamageFactor = 1.5, FireIntervalFactor = 2 },
         new(TankKind.Ghost, "Ghost", "Enemies lose sight of it after a hit, but 30% less health", Level: 25) { HideTime = 2.5, HpFactor = 0.7 }
     ];

@@ -162,6 +162,46 @@
     pointer-events: none;
 }
 
+/* Campaign: the mission, the radio and the button over the radar that opens the map */
+.tank-game .mission-status { max-width: 26rem; white-space: normal; }
+.tank-game #hudMission { font-size: .95rem; font-weight: 700; color: #ffd84d; }
+.tank-game #hudObjective { font-variant-numeric: tabular-nums; }
+
+.tank-game .map-button {
+    position: absolute;
+    top: calc(max(.6rem, env(safe-area-inset-top)) + 3rem);
+    right: var(--edge);
+    width: 8.5rem;
+    height: 8.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: .5rem;
+    background: transparent;
+}
+
+.tank-game .map-button:hover { background: rgba(255, 255, 255, .1); }
+
+.tank-game .radio {
+    position: absolute;
+    bottom: max(1.2rem, env(safe-area-inset-bottom));
+    left: 50%;
+    width: min(34rem, 100% - 2 * var(--edge));
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.tank-game .radio p {
+    margin: 0;
+    padding: .5rem .8rem;
+    border-left: 4px solid #7fe05f;
+    border-radius: .4rem;
+    background: rgba(8, 14, 6, .8);
+    font-size: .95rem;
+    line-height: 1.35;
+}
+
+.tank-game .radio b { margin-right: .3rem; color: #7fe05f; }
+
 .tank-game .banner {
     position: absolute;
     top: 24%;
@@ -320,6 +360,42 @@
 .tank-game .settings [type="range"] { width: 100%; height: 1.75rem; }
 .tank-game .settings [type="checkbox"] { justify-self: end; width: 1.5rem; height: 1.5rem; }
 
+/* Choice between survival and the campaign */
+.tank-game .modes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+
+.tank-game .panel .mode {
+    display: grid;
+    gap: .1rem;
+    align-content: center;
+    padding: .55rem .5rem;
+    border-width: 2px;
+    background: rgba(255, 255, 255, .07);
+    font-weight: 400;
+}
+
+.tank-game .mode b { font-size: 1.05rem; }
+.tank-game .mode span { font-size: .8rem; line-height: 1.25; }
+.tank-game .panel .mode[aria-pressed="true"] { border-color: #ffe14d; }
+
+/* Map of the campaign */
+.tank-game .world-map { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; text-align: left; }
+.tank-game #mapCanvas { width: 100%; aspect-ratio: 1; border-radius: .5rem; background: #1b2016; }
+.tank-game .missions { display: grid; gap: .5rem; }
+
+.tank-game .panel .mission {
+    display: grid;
+    padding: .55rem .7rem;
+    border-width: 2px;
+    background: rgba(255, 255, 255, .07);
+    font-weight: 400;
+    text-align: left;
+}
+
+.tank-game .mission span { font-size: .85rem; line-height: 1.3; }
+.tank-game .panel .mission[aria-pressed="true"] { border-color: #ffe14d; }
+.tank-game .panel :is(.mission, .mode):hover,
+.tank-game .panel .mission:focus { background: rgba(255, 255, 255, .16); }
+
 /* Choice of a world */
 .tank-game .worlds {
     display: grid;
@@ -423,7 +499,21 @@
     .tank-game .hud-status { padding: .2rem .5rem; }
     .tank-game .hud-buttons button { width: 2.25rem; height: 2.25rem; }
     .tank-game .hud-buttons { gap: .2rem; }
-    .tank-game #radarCanvas { width: 6rem; height: 6rem; }
+    .tank-game :is(#radarCanvas, .map-button) { width: 6rem; height: 6rem; }
+
+    /* The mission next to the radar instead of between the bars and the buttons */
+    .tank-game .hud:has(.mission-status) { grid-template-columns: 1fr auto; }
+    .tank-game .mission-status { grid-area: 2 / 1; justify-self: start; margin-right: .5rem; text-align: left; }
+    .tank-game .hud:has(.mission-status) .hud-buttons { grid-area: 1 / 2; }
+    .tank-game .world-map { grid-template-columns: 1fr; }
+
+    /* Above the left stick, next to the weapon buttons */
+    .tank-game .radio { bottom: calc(max(1.4rem, env(safe-area-inset-bottom)) + 9.4rem); left: var(--edge); width: calc(100% - 2 * var(--edge) - 10.4rem); transform: none; }
+    .tank-game:has(.airstrike-button:not([hidden])) .radio { width: calc(100% - 2 * var(--edge) - 12.2rem); }
+    .tank-game .radio p { padding: .4rem .6rem; font-size: .82rem; }
+    .tank-game .world-map { gap: .6rem; }
+    .tank-game #mapCanvas { justify-self: center; width: min(100%, 36vh); }
+    .tank-game .panel .mission { padding: .35rem .7rem; }
 
     /* Cards below each other, with the icon on the left */
     .tank-game .upgrades { grid-template-columns: 1fr; gap: .5rem; }
@@ -438,7 +528,7 @@
 }
 
 @media (max-height: 480px) {
-    .tank-game #radarCanvas { width: 6rem; height: 6rem; }
+    .tank-game :is(#radarCanvas, .map-button) { width: 6rem; height: 6rem; }
     .tank-game .stick { width: 7rem; height: 7rem; }
     .tank-game .knob { width: 3rem; height: 3rem; }
 
@@ -449,6 +539,14 @@
         bottom: max(1.4rem, env(safe-area-inset-bottom));
     }
     .tank-game .airstrike-button { transform: translateY(-4.9rem); }
+    .tank-game .radio { left: calc(var(--edge) + 8.5rem); right: calc(var(--edge) + 13.2rem); width: auto; transform: none; }
+    .tank-game .radio p { font-size: .8rem; }
+    .tank-game .world-map { grid-template-columns: auto 1fr; }
+    .tank-game #mapCanvas { width: min(58vh, 17rem); }
+    .tank-game .missions { gap: .3rem; }
+    .tank-game .panel .mission { padding: .2rem .7rem; }
+    .tank-game .panel .mode { padding: .3rem .5rem; }
+    .tank-game .mode span { display: none; }
     .tank-game .overlay { padding: .5rem; }
     .tank-game .panel { width: min(100%, 36rem); padding: .75rem 1rem; gap: .5rem; }
     .tank-game .panel h1 { font-size: 1.5rem; }
@@ -460,4 +558,9 @@
     .tank-game .panel .world { padding: 1.3rem .1rem .2rem; background-size: 100% 200%; background-position: 0 -.4rem; }
     .tank-game .controls { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
     .tank-game .controls li:last-child { grid-column: 1 / -1; }
+}
+
+/* A phone on its side has no room for the line about a gamepad */
+@media (max-height: 480px) and (pointer: coarse) {
+    .tank-game .controls li:last-child { display: none; }
 }

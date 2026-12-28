@@ -35,6 +35,9 @@ public static class Waves
 
     public static int EnemyHp(int wave) => (int)(Math.Min(40 + 10 * (wave - 1), 240) * Growth(HealthGrowth, wave));
 
+    /// <summary>The health of a bunker or a mega tank in the campaign.</summary>
+    public static int StrongholdHp(int threat) => (int)((200 + 80 * threat) * Growth(HealthGrowth, threat));
+
     public static int BossHp(int wave) => (int)((200 + 400 * (wave / BossInterval)) * Growth(HealthGrowth, wave));
 
     /// <summary>How much more damage the enemies do than in the first waves.</summary>
@@ -67,6 +70,17 @@ public static class Waves
             int count = wave < firstWave ? 0 : wave == firstWave ? 1 : random.Next(0, max + 1);
             for (int i = 0; i < count; i++) enemies.Add(behavior);
         }
+    }
+
+    /// <summary>Picks an enemy for the campaign: the same kinds as in this wave, and most of them normal ones.</summary>
+    public static EnemyBehavior PickEnemy(int wave, Random random)
+    {
+        double special = random.NextDouble();
+        if (wave >= HeavyWave && special < 0.12) return EnemyBehavior.Heavy;
+        if (wave >= MineLayerWave && special < 0.2) return EnemyBehavior.MineLayer;
+        if (wave >= KamikazeWave && special < 0.35) return EnemyBehavior.Kamikaze;
+        var normal = NormalBehaviors(wave);
+        return normal[random.Next(normal.Length)];
     }
 
     /// <summary>Explains what is new in a wave, or returns nothing.</summary>

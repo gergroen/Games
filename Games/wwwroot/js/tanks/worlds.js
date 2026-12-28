@@ -44,6 +44,23 @@ export const WORLDS = {
   }
 };
 
+/** Finds out how a map looks at every spot: a map of the campaign has snow in the north and desert in the south. */
+export function createRegions({ world, regions }) {
+  if (!regions) return { worldAt: () => WORLDS[world], worlds: [WORLDS[world]] };
+  const { step, snowBorder, desertBorder } = regions;
+  const borderAt = (border, x) => {
+    const position = Math.min(Math.max(x / step, 0), border.length - 1.001), index = Math.floor(position);
+    return border[index] + (border[index + 1] - border[index]) * (position - index);
+  };
+  return {
+    worldAt: (x, y) => y < borderAt(snowBorder, x) ? WORLDS.Snow : y > borderAt(desertBorder, x) ? WORLDS.Desert : WORLDS.Grassland,
+    worlds: [WORLDS.Grassland, WORLDS.Snow, WORLDS.Desert],
+    snowAt: x => borderAt(snowBorder, x),
+    desertAt: x => borderAt(desertBorder, x),
+    step
+  };
+}
+
 const random = (min, max) => min + Math.random() * (max - min);
 
 function createCanvas(size, paint) {

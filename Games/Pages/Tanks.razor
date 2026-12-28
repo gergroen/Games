@@ -51,10 +51,18 @@
             </div>
         </div>
 
-        <div class="hud-status">
-            <div id="hudScore">@_hud.Score</div>
-            <div id="hudWave">@(_hud.Wave == 0 ? "Score" : _hud.Boss != "" ? $"Wave {_hud.Wave} · {_hud.Boss}" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
-            @if (_hud.Boss != "")
+        <div class="hud-status @(_hud.IsCampaign ? "mission-status" : "")">
+            @if (_hud.IsCampaign)
+            {
+                <div id="hudMission">@_hud.Mission</div>
+                <div id="hudObjective">@_hud.Objective</div>
+            }
+            else
+            {
+                <div id="hudScore">@_hud.Score</div>
+                <div id="hudWave">@(_hud.Wave == 0 ? "Score" : _hud.Boss != "" ? $"Wave {_hud.Wave} · {_hud.Boss}" : $"Wave {_hud.Wave} · {_hud.Enemies} left")</div>
+            }
+            @if (_hud.BossPercent > 0)
             {
                 <div class="hud-bar boss" role="img" aria-label="Boss health @_hud.BossPercent%"><span style="width:@(_hud.BossPercent)%"></span></div>
             }
@@ -87,6 +95,16 @@
     </div>
 
     <canvas id="radarCanvas" aria-hidden="true"></canvas>
+    @if (_hud.IsCampaign && _hud.Phase == GamePhase.Playing)
+    {
+        <button type="button" class="map-button" aria-label="Map" title="Map (N)" @onclick="ToggleMap"></button>
+        <div class="radio" role="status">
+            @if (_hud.Radio != "")
+            {
+                <p><b>HQ</b> @_hud.Radio</p>
+            }
+        </div>
+    }
     <div class="banner" role="status">
         @if (_hud.Phase == GamePhase.Playing)
         {
@@ -111,7 +129,7 @@
     @if (_hud.Phase != GamePhase.Playing)
     {
         <div class="overlay">
-            <div class="panel @(_hud.Phase == GamePhase.Upgrading || _isGarageOpen ? "wide" : "")">
+            <div class="panel @(_hud.Phase == GamePhase.Upgrading || _isGarageOpen || _isMapOpen ? "wide" : "")">
                 @switch (_hud.Phase)
                 {
                     case var _ when _isSettingsOpen:
@@ -154,29 +172,82 @@
                         <button type="button" class="primary" @onclick="ToggleGarage">Done</button>
                         break;
 
+                    case GamePhase.Paused when _isMapOpen:
+                        var campaign = Battlefield.Campaign!;
+                        <h1>@(campaign.Active is null ? "Missions" : campaign.Active.Plan.Name)</h1>
+                        <div class="world-map">
+                            <canvas id="mapCanvas" role="img" aria-label="Map of the country"></canvas>
+                            <div class="missions">
+                                @if (campaign.Active is { } active)
+                                {
+                                    <p>@active.Plan.Briefing</p>
+                                    <p class="best">@active.Objective</p>
+                                }
+                                else
+                                {
+                                    @foreach (var mission in campaign.Missions)
+                                    {
+                                        <button type="button" class="mission" aria-pressed="@(campaign.Tracked == mission ? "true" : "false")" @onclick="() => TrackMission(mission.Plan.Place)">
+                                            <b>@mission.Plan.Name</b>
+                                            <span>@mission.Plan.Description</span>
+                                        </button>
+                                    }
+                                    <p class="hint">Drive into the yellow ring to start. The arrow points to the mission that you choose here.</p>
+                                }
+                            </div>
+                        </div>
+                        <button type="button" class="primary" @onclick="StartOrResume">Continue</button>
+                        break;
+
                     case GamePhase.Ready:
                         <h1>Tank Battle</h1>
-                        <p>Survive wave after wave of enemy tanks.</p>
-                        <ul class="controls">
-                            <li class="for-keyboard"><b>Drive</b> WASD or arrow keys</li>
-                            <li class="for-keyboard"><b>Aim and fire</b> mouse, or space bar</li>
-                            <li class="for-keyboard"><b>Missile</b> right mouse button or E</li>
-                            <li class="for-keyboard"><b>Airstrike</b> Q, after a power-up</li>
-                            <li class="for-touch"><b>Drive</b> left stick</li>
-                            <li class="for-touch"><b>Aim and fire</b> right stick</li>
-                            <li class="for-touch"><b>Missile</b> rocket button</li>
-                            <li class="for-touch"><b>Airstrike</b> jet button</li>
-                            <li><b>Gamepad</b> sticks, trigger, missile:&nbsp;bumper, airstrike:&nbsp;Y</li>
-                        </ul>
-                        @if (_progress.HighScore > 0)
+                        <div class="modes" role="group" aria-label="Game">
+                            @ModeButton(GameMode.Survival, "Wave after wave of tanks")
+                            @ModeButton(GameMode.Campaign, "Missions in an open world")
+                        </div>
+                        @if (!_isStartingOver)
                         {
-                            <p class="best">Best score @_progress.HighScore · best wave @_progress.BestWave</p>
+                            <ul class="controls">
+                                <li class="for-keyboard"><b>Drive</b> WASD or arrow keys</li>
+                                <li class="for-keyboard"><b>Aim and fire</b> mouse, or space bar</li>
+                                <li class="for-keyboard"><b>Missile</b> right mouse button or E</li>
+                                <li class="for-keyboard"><b>Airstrike</b> Q, after a power-up</li>
+                                <li class="for-touch"><b>Drive</b> left stick</li>
+                                <li class="for-touch"><b>Aim and fire</b> right stick</li>
+                                <li class="for-touch"><b>Missile</b> rocket button</li>
+                                <li class="for-touch"><b>Airstrike</b> jet button</li>
+                                @if (_hud.IsCampaign)
+                                {
+                                    <li class="for-keyboard"><b>Map</b> N, or click the radar</li>
+                                    <li class="for-touch"><b>Map</b> tap the radar</li>
+                                }
+                                <li><b>Gamepad</b> sticks, trigger, missile:&nbsp;bumper, airstrike:&nbsp;Y@(_hud.IsCampaign ? ", map: X" : "")</li>
+                            </ul>
                         }
-                        @WorldPicker
+                        @if (_hud.IsCampaign)
+                        {
+                            <p id="campaignStatus" class="best">@CampaignStatus</p>
+                        }
+                        else
+                        {
+                            @if (_progress.HighScore > 0)
+                            {
+                                <p class="best">Best score @_progress.HighScore · best wave @_progress.BestWave</p>
+                            }
+                            @WorldPicker
+                        }
                         <div class="start">
                             @GarageButton
-                            <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">Start</button>
+                            <button type="button" class="primary" disabled="@(_module is null)" @onclick="StartOrResume">@(_hud.IsCampaign && HasCampaignProgress ? "Continue" : "Start")</button>
                         </div>
+                        @if (_isStartingOver)
+                        {
+                            <p>Start over? You lose all missions and upgrades of this campaign.</p>
+                            <div class="links">
+                                <button type="button" class="link" @onclick="StartCampaignOver">Yes, start over</button>
+                                <button type="button" class="link" @onclick="() => _isStartingOver = false">No, keep it</button>
+                            </div>
+                        }
                         @MenuLinks
                         break;
 
@@ -184,12 +255,24 @@
                         <h1>Paused</h1>
                         <p class="owned">@OwnedUpgrades</p>
                         <button type="button" class="primary" @onclick="StartOrResume">Resume</button>
-                        <button type="button" @onclick="StartNewGame">Restart</button>
+                        @if (!_hud.IsCampaign)
+                        {
+                            <button type="button" @onclick="StartNewGame">Restart</button>
+                        }
+                        else
+                        {
+                            <button type="button" @onclick="ToggleMap">Map</button>
+                            @if (Battlefield.Campaign!.Active is not null)
+                            {
+                                <button type="button" @onclick="GiveUpMission">Stop this mission</button>
+                            }
+                        }
+                        <button type="button" @onclick="Quit">Main menu</button>
                         @MenuLinks
                         break;
 
                     case GamePhase.Upgrading:
-                        <h1>@(Waves.IsBossWave(_hud.Wave) ? "Boss defeated" : $"Wave {_hud.Wave} cleared")</h1>
+                        <h1>@(_hud.IsCampaign ? "Mission complete" : Waves.IsBossWave(_hud.Wave) ? "Boss defeated" : $"Wave {_hud.Wave} cleared")</h1>
                         <p>@(Battlefield.UpgradesLeft > 1 ? "Your reward: choose two upgrades" : "Choose an upgrade")</p>
                         <div class="upgrades">
                             @for (int i = 0; i < Battlefield.UpgradeChoices.Count; i++)
@@ -234,6 +317,7 @@
                             @GarageButton
                             <button type="button" class="primary" disabled="@(!_hud.CanRestart)" @onclick="StartOrResume">Play again</button>
                         </div>
+                        <div class="links"><button type="button" class="link" @onclick="Quit">Main menu</button></div>
                         break;
                 }
             </div>
@@ -254,10 +338,20 @@
     private static RenderFragment TankPicture(TankType tank) =>
         @<canvas width="112" height="112" data-tank="@tank.Kind" aria-hidden="true"></canvas>;
 
+    private RenderFragment ModeButton(GameMode mode, string description) =>
+        @<button type="button" class="mode" aria-pressed="@(Battlefield.Mode == mode ? "true" : "false")" @onclick="() => SelectMode(mode)">
+            <b>@mode</b>
+            <span>@description</span>
+        </button>;
+
     private RenderFragment MenuLinks =>
         @<div class="links">
             <button type="button" class="link" @onclick="OpenSettings">Settings</button>
             <a href="about">About</a>
+            @if (_hud.IsCampaign && _hud.Phase == GamePhase.Ready && HasCampaignProgress && !_isStartingOver)
+            {
+                <button type="button" class="link" @onclick="() => _isStartingOver = true">Start over</button>
+            }
         </div>;
 
     private RenderFragment WorldPicker =>

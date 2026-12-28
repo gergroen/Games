@@ -1,7 +1,7 @@
 // Plays the sounds and the music that belong to what happens in the game.
 import { createEngine } from './engine.js';
 import { createMusicPlayer } from './music.js';
-import { SOUNDS, loadRecording, pickStart } from './sounds.js';
+import { SOUNDS, loadRecording, pickStart, recordingOf } from './sounds.js';
 
 const HEARING_DISTANCE = 900;
 const PAN_DISTANCE = 600;
@@ -19,7 +19,7 @@ let muted = false;
 let volumes = { music: 1, effects: 1 }; // chosen by the player
 let isPreviewingMusic = false;
 let isBossWave = false;
-const recordings = new Map(); // name of a sound -> its recording
+const recordings = new Map(); // by name
 const lastPlayed = new Map();
 
 /** Browsers only allow sound after a click, tap or key press, so call this from one. */
@@ -89,7 +89,7 @@ export const getState = () => ({
 function prepareSounds() {
   if (isLoadingSounds) return;
   isLoadingSounds = true;
-  for (const name of [...Object.keys(SOUNDS), 'Engine']) {
+  for (const name of new Set([...Object.keys(SOUNDS).map(recordingOf), 'Engine'])) {
     loadRecording(name).then(recording => recordings.set(name, recording)).catch(reportMissing);
   }
 }
@@ -133,7 +133,7 @@ export function update(frame, dt = 0) {
   for (const { type, x, y } of frame.events) {
     if (type === 'BossStart') isBossWave = true;
     if (type === 'WaveStart') isBossWave = false;
-    if (type === 'WaveCleared') prepareMusic();
+    if (type === 'WaveCleared' || type === 'MissionComplete') prepareMusic();
     const dx = x - frame.player.x, dy = y - frame.player.y;
     const name = type === 'WaveCleared' && isBossWave ? 'BossVictory' : type;
     play(name, 1 - Math.hypot(dx, dy) / HEARING_DISTANCE, dx / PAN_DISTANCE);
@@ -156,7 +156,7 @@ export function update(frame, dt = 0) {
 
 /** Volume is 0 to 1 and pan -1 (left) to 1 (right). */
 function play(name, volume, pan) {
-  const recording = recordings.get(name), time = context.currentTime;
+  const recording = recordings.get(recordingOf(name)), time = context.currentTime;
   const { level, gap = 0 } = SOUNDS[name];
   if (!recording || muted || volume <= 0.02 || time - (lastPlayed.get(name) ?? -1) < gap) return;
   lastPlayed.set(name, time);

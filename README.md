@@ -1,6 +1,6 @@
 # Games
 
-**Tank Battle**, a browser game made with Blazor WebAssembly. Survive wave after wave of enemy tanks.
+**Tank Battle**, a browser game made with Blazor WebAssembly. Survive wave after wave of enemy tanks, or free a whole country in the campaign.
 
 ▶️ **Play: https://gergroen.github.io/Games/**
 
@@ -15,8 +15,32 @@
 Choose an upgrade with a click, a tap, `1` to `3`, or the arrow keys or D-pad and then `Enter` or A.
 
 `P` or `Esc` pauses, `M` switches the sound, `F` is fullscreen, `Enter` starts and `G` opens the choice of a tank. On a gamepad, Start pauses, Select is fullscreen and Y opens the choice of a tank.
+In the campaign `N`, X on a gamepad, or a click or tap on the radar opens the map. In the menu the same button switches between survival and the campaign.
 
 ## The game
+
+There are two modes: **survival**, with wave after wave, and the **campaign**, with missions in an open world. Your XP, level
+and tanks count for both. Tanks, power-ups, upgrades and the ground work the same in both, too.
+
+### Campaign
+
+- The country is nine times as big as a survival map: grassland in the middle, snow in the north and desert in the south, with roads between twelve places and your base. Every campaign has a new map.
+- Missions are yellow stars on the map. The arrow points to the one that you choose there. **Drive into the yellow ring** to start it; it also starts when a guard sees you.
+- The story has three chapters with four missions each. The last one of a chapter comes when the other three are done. Headquarters tell you on the radio what is going on. After the story, side missions keep coming and get harder.
+
+  | Mission | What to do |
+  |---|---|
+  | **Escort** | Trucks follow the road through ambushes. They wait when you are too far away. One truck has to arrive. |
+  | **Bunker** | Its armor holds as long as its generators run, so destroy those first. |
+  | **Rescue** | Break the gate of a prison camp, at night, and bring the freed tanks home. They follow you and fight along. |
+  | **Outpost** | Capture it and hold it against a counterattack. |
+  | **Sabotage** | Destroy three radar stations. After 75 seconds they raise the alarm and reinforcements keep coming. |
+  | **Mega tank** | Twice as big as a boss. Break its tracks, then its turrets, then its core. |
+- A mission gives XP and **an upgrade that you keep** for the rest of the campaign; the last one of a chapter gives two.
+- There is no game over. When your tank is lost you return to the nearest outpost that you captured, or to the base, and you can try the mission again. Your tank is repaired and gets missiles there.
+- Enemies patrol the roads. The campaign is saved in the browser after every mission. You can start over in the menu.
+
+### Survival
 
 - Every wave has more and stronger enemies. Between waves your tank is partly repaired.
 - After every wave you **choose one of three upgrades**, such as a double barrel, shells that bounce off walls or thicker armor. They last until the end of the game.
@@ -75,23 +99,30 @@ Games/
 ├── Pages/Tanks.razor             # The page: HUD, menus and settings
 ├── Pages/FrameBridge.cs          # What JavaScript calls for every frame
 ├── Services/
-│   ├── BattlefieldService.cs     # The simulation: player, waves, upgrades, power-ups, score
+│   ├── BattlefieldService.cs     # The simulation: what both modes need, such as the player, upgrades and power-ups
+│   ├── BattlefieldService.Waves.cs  # Survival: waves, bosses and score
+│   ├── BattlefieldService.Campaign.cs  # The campaign on the battlefield: guards, allies and coming back after a defeat
 │   ├── BattlefieldService.Combat.cs  # Shots, missiles, mines, explosions and damage
 │   ├── BattlefieldService.Airstrike.cs  # The jets of an airstrike
+│   ├── Campaign.cs               # Which missions there are now, the radio and the patrols
+│   ├── CampaignWorld.cs          # The map of the campaign: regions, places and roads
+│   ├── Missions/                 # The rules of every kind of mission
 │   ├── Waves.cs                  # Which enemies a wave has
 │   ├── EnemyAi.cs                # How enemies drive, aim and fire
 │   ├── BossAi.cs                 # The special attacks of the bosses
 │   ├── DroneAi.cs                # The attack drone
+│   ├── AllyAi.cs                 # The freed tanks, which find their way with PathFinder.cs
 │   ├── MapGenerator.cs           # Makes a new map out of farms, villages, oases, lakes and so on
 │   ├── ObstacleMap.cs            # How tanks and shots move across a map: collisions, line of sight, sand and ice
 │   ├── FrameWriter.cs            # Writes a frame as a row of numbers
 │   ├── PlayerProgression.cs      # XP and levels
 │   └── PlayerProgressStore.cs    # Saves progress and settings in local storage
-├── Models/Tanks/                 # Tanks (TankType.cs: those of the player), kinds of enemies, upgrades, shots, input and the state of a frame
+├── Models/Tanks/                 # Tanks (TankType.cs: those of the player), kinds of enemies, upgrades, shots, the story of the campaign, input and the state of a frame
 └── wwwroot/
     ├── js/tanks/                 # game.js (loop), bridge.js (reads the frames of .NET), input.js,
     │                             #   device.js (screen lock, storage, vibration), renderer.js and what it draws:
-    │                             #   shapes.js (tanks), scenery.js and props.js (the map), worlds.js (colours)
+    │                             #   shapes.js (tanks), strongholds.js (what only the campaign has), scenery.js and props.js
+    │                             #   (the map), worlds.js (colours and regions), canvas.js (small helpers)
     │                             # audio.js (plays everything), sounds.js (every sound), music.js (the fight against a boss)
     │                             #   and engine.js (your own tank)
     ├── audio/                    # The recordings, see "Sound"
@@ -110,7 +141,7 @@ The state of a frame goes to JavaScript as a row of numbers in shared memory, be
 
 ## Sound
 
-Every sound in `wwwroot/audio` is an mp3 with the name of its game event, which `sounds.js` describes. To replace one, use
+Every sound in `wwwroot/audio` is an mp3 with the name of its game event, which `sounds.js` describes; a few events share a recording. To replace one, use
 the same name, make all variants equally long and put 0.05 seconds of silence before, between and after them.
 
 They are made from recordings that are free to use for anything ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). Thanks to:
@@ -120,7 +151,7 @@ They are made from recordings that are free to use for anything ([CC0](https://c
 - Jets: [Jet Flyby](https://freesound.org/people/Roshambo40/sounds/721250/) by Roshambo40
 - Bangs, metal and bells: [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) and [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx) by rubberduck
 
-Only the radio beeps, the alarm of a boss, the whistle of falling shells and the hum of the Phantom are made by a computer.
+Only the radio, the alarm of a boss and of the radar stations, the whistle of falling shells and the hum of the Phantom are made by a computer.
 
 ## Deployment
 

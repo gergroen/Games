@@ -21,31 +21,49 @@ public sealed class ObstacleMap
     private readonly Shape[][] _near;
 
     private readonly Shape[] _all;
-    private readonly Shape[] _tall;
     private readonly GroundPatch[] _special;
 
-    public ObstacleMap(double size, IReadOnlyList<Obstacle> obstacles, World world = World.Grassland, IReadOnlyList<GroundPatch>? ground = null)
+    /// <param name="regions">Only for a map with more than one world; then "world" does not matter.</param>
+    public ObstacleMap(
+        double size, IReadOnlyList<Obstacle> obstacles, World world = World.Grassland, IReadOnlyList<GroundPatch>? ground = null, Regions? regions = null)
     {
         Size = size;
         World = world;
         Obstacles = obstacles;
         Ground = ground ?? [];
+        Regions = regions;
         _all = [.. obstacles.Select(o => new Shape(o))];
-        _tall = [.. _all.Where(s => s.StopsShots)];
         _cells = (int)Math.Ceiling(size / CellSize);
-        _near = new Shape[_cells * _cells][];
-        for (int i = 0; i < _near.Length; i++)
-        {
-            double left = i % _cells * CellSize, top = i / _cells * CellSize;
-            _near[i] = [.. _all.Where(s => s.IsNearBox(left, top, left + CellSize, top + CellSize, MaxReach))];
-        }
+        _near = CreateCells();
         _special = [.. Ground.Where(g => g.Kind is GroundKind.Sand or GroundKind.Ice)];
     }
 
     public double Size { get; }
     public World World { get; }
+    public Regions? Regions { get; }
     public IReadOnlyList<Obstacle> Obstacles { get; }
     public IReadOnlyList<GroundPatch> Ground { get; }
+
+    public World WorldAt(double x, double y) => Regions?.At(x, y) ?? World;
+
+    /// <summary>Puts every obstacle in the cells that it is near.</summary>
+    private Shape[][] CreateCells()
+    {
+        var cells = new List<Shape>?[_cells * _cells];
+        for (int i = 0; i < _all.Length; i++)
+        {
+            var obstacle = Obstacles[i];
+            int left = Cell(obstacle.X - MaxReach), right = Cell(obstacle.X + obstacle.Width + MaxReach);
+            int top = Cell(obstacle.Y - MaxReach), bottom = Cell(obstacle.Y + obstacle.Height + MaxReach);
+            for (int row = top; row <= bottom; row++)
+            {
+                for (int column = left; column <= right; column++) (cells[row * _cells + column] ??= []).Add(_all[i]);
+            }
+        }
+        return [.. cells.Select(c => c?.ToArray() ?? [])];
+    }
+
+    private int Cell(double position) => Math.Clamp((int)(position / CellSize), 0, _cells - 1);
 
     // --- Driving ---
 
@@ -59,7 +77,7 @@ public sealed class ObstacleMap
             velocityX *= SandSpeedFactor;
             velocityY *= SandSpeedFactor;
         }
-        if (ground == GroundKind.Ice || World == World.Snow)
+        if (ground == GroundKind.Ice || WorldAt(tank.X, tank.Y) == World.Snow)
         {
             double grip = 1 - Math.Exp(-(ground == GroundKind.Ice ? IceGrip : SnowGrip) * dt);
             velocityX = tank.VelocityX + (velocityX - tank.VelocityX) * grip;
@@ -124,11 +142,7 @@ public sealed class ObstacleMap
     }
 
     /// <summary>The obstacles that something at this spot can touch.</summary>
-    private Shape[] Near(double x, double y)
-    {
-        int column = Math.Clamp((int)(x / CellSize), 0, _cells - 1), row = Math.Clamp((int)(y / CellSize), 0, _cells - 1);
-        return _near[row * _cells + column];
-    }
+    private Shape[] Near(double x, double y) => _near[Cell(y) * _cells + Cell(x)];
 
     // --- Shooting ---
 
@@ -147,9 +161,9 @@ public sealed class ObstacleMap
     public double Bounce(double fromX, double fromY, double toX, double toY)
     {
         double angle = Math.Atan2(toY - fromY, toX - fromX);
-        foreach (ref readonly var shape in _tall.AsSpan())
+        foreach (ref readonly var shape in Near(toX, toY).AsSpan())
         {
-            if (!shape.IsRound || !shape.Overlaps(toX, toY, ShotRadius)) continue;
+            if (!shape.StopsShots || !shape.IsRound || !shape.Overlaps(toX, toY, ShotRadius)) continue;
             double normal = Math.Atan2(toY - shape.Top, toX - shape.Left);
             return 2 * normal + Math.PI - angle;
         }
@@ -161,10 +175,20 @@ public sealed class ObstacleMap
 
     public bool HasLineOfSight(double x1, double y1, double x2, double y2)
     {
-        double left = Math.Min(x1, x2), right = Math.Max(x1, x2), top = Math.Min(y1, y2), bottom = Math.Max(y1, y2);
-        foreach (ref readonly var shape in _tall.AsSpan())
+        // A cell also knows the obstacles just outside it, so it is enough to look in the cells under a few points of the line
+        double dx = x2 - x1, dy = y2 - y1;
+        int steps = (int)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy) / CellSize);
+        Shape[]? previous = null;
+        for (int i = 0; i <= steps; i++)
         {
-            if (shape.IsNearBox(left, top, right, bottom, 0) && shape.Intersects(x1, y1, x2, y2)) return false;
+            double share = steps == 0 ? 0 : (double)i / steps;
+            var near = Near(x1 + dx * share, y1 + dy * share);
+            if (near == previous) continue;
+            previous = near;
+            foreach (ref readonly var shape in near.AsSpan())
+            {
+                if (shape.StopsShots && shape.Intersects(x1, y1, x2, y2)) return false;
+            }
         }
         return true;
     }
@@ -181,13 +205,6 @@ public sealed class ObstacleMap
         public readonly double Top = obstacle.Y + (obstacle.IsRound ? obstacle.Height / 2 : 0);
         public readonly bool IsRound = obstacle.IsRound;
         public readonly bool StopsShots = obstacle.StopsShots;
-
-        /// <summary>A quick test on the square around the obstacle.</summary>
-        public bool IsNearBox(double left, double top, double right, double bottom, double distance)
-        {
-            double reach = _radius + distance;
-            return Left - reach <= right && _right + reach >= left && Top - reach <= bottom && _bottom + reach >= top;
-        }
 
         public bool Overlaps(double x, double y, double radius)
         {

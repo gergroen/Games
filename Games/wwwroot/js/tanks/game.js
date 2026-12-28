@@ -48,6 +48,12 @@ export function drawTankPictures() {
   session?.container.querySelectorAll('canvas[data-tank]').forEach(drawTankPicture);
 }
 
+/** Draws the map in the menu of the campaign; call this after the page has changed. */
+export function drawWorldMap() {
+  const canvas = session?.container.querySelector('#mapCanvas');
+  if (canvas) session.drawWorldMap(canvas);
+}
+
 /** Call when a game starts: unlocks the sound and moves the focus away from the button. */
 export function focusGame() {
   audio.unlock();
@@ -108,7 +114,8 @@ function createSession(bridge, dotNetRef, container) {
     else if (phase === 'Upgrading') runUpgradeAction(action);
     else if (action === 'pause') dotNetRef.invokeMethod('TogglePause');
     else if (action === 'garage') dotNetRef.invokeMethod('ToggleGarage');
-    else if (container.querySelector('.garage') && runGarageAction(action)) return;
+    else if (action === 'map') dotNetRef.invokeMethod('ToggleMap');
+    else if (runListAction('.tank', action) || runListAction('.mission', action)) return;
     else if (action.startsWith('start')) {
       if (phase !== 'Playing') dotNetRef.invokeMethod('StartOrResume');
       else if (action === 'start-or-pause') dotNetRef.invokeMethod('Pause');
@@ -118,17 +125,18 @@ function createSession(bridge, dotNetRef, container) {
     }
   }
 
-  /** Moves the focus between the tanks and chooses one. Returns false when the action is not about a tank. */
-  function runGarageAction(action) {
-    const tanks = [...container.querySelectorAll('.tank:enabled')];
-    const focused = tanks.indexOf(document.activeElement);
+  /** Moves the focus between the tanks or the missions and chooses one. Returns false when the action is not about them. */
+  function runListAction(selector, action) {
+    const items = [...container.querySelectorAll(`${selector}:enabled`)];
+    if (items.length === 0) return false;
+    const focused = items.indexOf(document.activeElement);
     if (action === 'next' || action === 'previous') {
-      const chosen = tanks.findIndex(t => t.getAttribute('aria-pressed') === 'true');
-      neighbour(tanks, focused < 0 ? chosen : focused, action).focus();
+      const chosen = items.findIndex(t => t.getAttribute('aria-pressed') === 'true');
+      neighbour(items, focused < 0 ? chosen : focused, action).focus();
       return true;
     }
     if (action !== 'start' || focused < 0) return false;
-    tanks[focused].click();
+    items[focused].click();
     return true;
   }
 
@@ -199,6 +207,9 @@ function createSession(bridge, dotNetRef, container) {
     applySettings(settings) {
       canVibrate = settings.vibration;
       renderer.setShaking(settings.screenShake);
+    },
+    drawWorldMap(target) {
+      if (lastFrame) renderer.drawWorldMap(target, lastFrame);
     },
     focus() {
       nextTime = 0;

@@ -51,6 +51,40 @@ public class ProgressTests
     }
 
     [TestMethod]
+    public void Campaign_IsStoredWithNames_AndRead()
+    {
+        var progress = new PlayerProgress(120)
+        {
+            Mode = GameMode.Campaign,
+            Campaign = new CampaignProgress(Seed: 7, SideMissions: 3, Choices: 1) { Completed = [PlaceId.Westfield, PlaceId.OldMill], Upgrades = [UpgradeType.Armor, UpgradeType.Armor] }
+        };
+
+        string json = System.Text.Json.JsonSerializer.Serialize(progress);
+        var read = PlayerProgressStore.Parse(json);
+
+        Assert.Contains("\"Mode\":\"Campaign\"", json); // numbers would get another meaning when something is added in between
+        Assert.Contains("[\"Westfield\",\"OldMill\"]", json);
+        Assert.Contains("[\"Armor\",\"Armor\"]", json);
+        Assert.AreEqual(GameMode.Campaign, read.Mode);
+        Assert.AreEqual((7, 3, 1), (read.Campaign!.Seed, read.Campaign.SideMissions, read.Campaign.Choices));
+        CollectionAssert.AreEqual(progress.Campaign.Completed.ToArray(), read.Campaign.Completed.ToArray());
+        CollectionAssert.AreEqual(progress.Campaign.Upgrades.ToArray(), read.Campaign.Upgrades.ToArray());
+    }
+
+    [TestMethod]
+    public void Campaign_IgnoresImpossibleValues()
+    {
+        Assert.IsNull(PlayerProgressStore.Parse("""{"Xp":120}""").Campaign); // from before there was a campaign
+        Assert.AreEqual(GameMode.Survival, PlayerProgressStore.Parse("""{"Xp":120,"Mode":9}""").Mode);
+
+        var campaign = PlayerProgressStore.Parse("""{"Campaign":{"Seed":7,"SideMissions":-4,"Choices":900,"Completed":["Westfield","Westfield","Base"],"Upgrades":null}}""").Campaign!;
+
+        Assert.AreEqual((0, 10), (campaign.SideMissions, campaign.Choices));
+        Assert.AreEqual(PlaceId.Westfield, campaign.Completed.Single());
+        Assert.IsEmpty(campaign.Upgrades);
+    }
+
+    [TestMethod]
     [DataRow("""{"Xp":120}""")] // from before there were settings
     [DataRow("""{"Xp":120,"Settings":null}""")]
     [DataRow("""{"Xp":120,"Settings":{}}""")]

@@ -9,6 +9,10 @@ public sealed record PlayerProgress(int Xp = 0, int HighScore = 0, int BestWave 
 {
     public GameSettings Settings { get; init; } = new();
     public TankKind Tank { get; init; }
+    public GameMode Mode { get; init; }
+
+    /// <summary>Null when the player never started the campaign.</summary>
+    public CampaignProgress? Campaign { get; init; }
 }
 
 /// <summary>What the player can change in the settings. The volumes are percentages.</summary>
@@ -58,6 +62,8 @@ public class PlayerProgressStore(IJSRuntime js)
                 BestWave = Math.Max(0, stored.BestWave),
                 World = Enum.IsDefined(stored.World) ? stored.World : World.Grassland,
                 Tank = Enum.IsDefined(stored.Tank) ? stored.Tank : TankKind.Standard,
+                Mode = Enum.IsDefined(stored.Mode) ? stored.Mode : GameMode.Survival,
+                Campaign = Check(stored.Campaign),
                 Settings = settings with
                 {
                     MusicVolume = Math.Clamp(settings.MusicVolume, 0, 100),
@@ -70,4 +76,12 @@ public class PlayerProgressStore(IJSRuntime js)
             return new PlayerProgress();
         }
     }
+
+    private static CampaignProgress? Check(CampaignProgress? stored) => stored is null ? null : stored with
+    {
+        Completed = [.. (stored.Completed ?? []).Distinct().Where(p => MissionPlan.Story.Any(m => m.Place == p))],
+        Upgrades = [.. (stored.Upgrades ?? []).Where(u => Enum.IsDefined(u))],
+        SideMissions = Math.Clamp(stored.SideMissions, 0, 10_000),
+        Choices = Math.Clamp(stored.Choices, 0, 10)
+    };
 }
